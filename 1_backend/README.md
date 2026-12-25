@@ -49,9 +49,9 @@ The planned FastAPI endpoints preserve the job workflow. The [worked JSON](../ex
 | Endpoint | Response |
 | --- | --- |
 | `POST /jobs` | Accept `query` plus optional `required` and `preferred` lists of strings and a `project` object with `stack`, `modules` and `data_flow`. Return `job_id`. |
-| `GET /jobs/{id}` | Return `status`, `stage` and any `error`. Status is `queued`, `active`, `complete` or `failed`. |
-| `GET /jobs/{id}/events` | Stream `status`, `stage` and `message` via server-sent events. Stages are `discover`, `inspect`, `analyze` and `report`. A gap may lead back to discovery. |
-| `GET /jobs/{id}/report` | Return the seven report fields below. A completed search may still have unresolved questions. |
+| `GET /jobs/{id}` | Return `status`, `stage` and any `error` (`string \| null`). Status is `queued`, `active`, `complete` or `failed`. |
+| `GET /jobs/{id}/events` | Stream `status`, `stage`, `message` and optional `scope` (for live flow card highlighting, e.g. `extract`, `link`, `view`, `all`) via server-sent events. Stages are `discover`, `inspect`, `analyze` and `report`. A gap may lead back to discovery. |
+| `GET /jobs/{id}/report` | Return the seven report fields below. Return HTTP `409` while a job is still running and HTTP `500` if it failed. A completed search may still have unresolved questions. |
 
 ### Example request
 
@@ -90,15 +90,23 @@ The [complete example](../examples/source-citations.json) includes fictional exc
 
 | Field in `report` | Meaning |
 | --- | --- |
-| `requirements` | Each item has `id`, `scope`, `text`, `priority` and `origin`. A scope names a role such as `extract`, `link` or `view`. Scope `all` applies to every candidate. |
-| `candidates` | One implementation per ID, with scope, repository, commit, entry path and symbol, findings, theoretical complexity and caveats. An unresolved entry may be null. |
-| `sources` | Evidence records keyed by `id`. Each has a `candidate_id`, path, symbol if applicable, inclusive `start_line` and `end_line`, and cited text in `lines`. Resolve repository and commit through the candidate. |
+| `requirements` | Each item has `id`, `scope`, `text`, `priority` (`required` or `preferred`) and `origin` (`user`, `control` or `assumption`). A scope names a role such as `extract`, `link` or `view`. Scope `all` applies to every candidate. |
+| `candidates` | One implementation per ID, with `scope`, `repository`, `commit`, `entry` (`{ path, symbol }` where `symbol` may be `null`, or `entry: null` if unresolved), `findings`, theoretical `complexity` and `caveats`. |
+| `sources` | JSON array of evidence records (matching the worked example). Each has `id`, `candidate_id`, `path`, `symbol` (nullable), inclusive `start_line` and `end_line`, cited text in `lines`, optional `kind` (`doc`, `code` or `manifest`) and optional validated `permalink` (`null` or omitted for illustrative data). Resolve repository and commit through the candidate. |
 | `discoveries` | A `hidden` capability or `contradiction`, its candidate, reason and source IDs from the documentation and code. |
 | `interfaces` | Candidate IDs `from` and `to`, output, input, state, proposed change and cited source IDs. Record conflict or uncertainty explicitly. |
 | `coverage` | Inspected sources, unresolved items and `stop_reason`. This describes search depth. The frontend derives project coverage separately. |
 | `limitations` | Search-wide limitations, such as missing files, version information or license evidence. |
 
 Each candidate supplies one finding per applicable requirement, with `requirement_id`, `verdict`, `reason` and `sources`. Use `supported` or `contradicted` only with direct citations. Use `unknown` for a missing definition, unresolved branch or documentation-only claim. Source IDs may be empty for an unknown finding. A candidate outside a requirement's scope is inapplicable.
+
+### Unified Flow & Plan sync
+
+The frontend uses one evolving **Flow & Plan** strip across input, live streaming and final output:
+
+- **Input:** Optional blueprint slots serialize into `project.modules` and `project.data_flow` on `POST /jobs`. (If pinned repo URLs per slot are added later, introduce an optional `slots` array in a coordinated contract change.)
+- **Live SSE:** Include optional `scope` in `/events` payloads so the matching card highlights live and missing roles can appear when Adaptive Search loops back to `discover`.
+- **Output:** The frontend maps `requirements[].scope`, `candidates[].scope` and `interfaces[]` onto the flow cards and lets users edit target paths or swap eligible candidates locally. Changing a node's required behavior, interface or pinned repo triggers a fresh `POST /jobs`. If the backend suggests target paths, return them explicitly as proposed paths—never mix them into existing repository files.
 
 ## Handoff
 

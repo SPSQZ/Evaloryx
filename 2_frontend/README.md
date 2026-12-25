@@ -10,7 +10,7 @@ Start with the [project overview](../README.md), the [shared API contract](../1_
 2. **Adaptive Search.** Show repository discovery, files and symbols being inspected, unresolved calls and the specific gap behind a follow-up search. Show why the search stopped and which sources were inaccessible.
 3. **Evidence Traceability.** Make each finding open the cited lines at the pinned revision. Let the user follow a call from entry point to helper. Separate documentation, source observations, AI inferences and proposed work.
 4. **Comparison.** Group results by requirement, then by implementation. Two functions in the same repository may deserve different verdicts. Show a compact profile with behavior, dependencies, complexity, constraints, caveats and relevant files.
-5. **Architecture Mapping.** Draw or list the flow from user input through proposed components to the expected output. Label existing files, proposed paths, adapters, conflicts and unknowns. Provide the same information in an ordered text plan.
+5. **Unified Flow & Plan (Architecture Mapping).** Keep one ordered flow across the full job lifecycle—an optional blueprint before search (serialized into `project.modules` and `project.data_flow`), live card highlighting during SSE (plus auto-inserted roles from Adaptive Search), and an interactive plan after search. Clicking a card edits its target path or swaps eligible candidates locally; changing required behavior, an interface or a pinned repo marks it stale for re-analysis. Label `User slot` vs `Suggested by Evaloryx`, and `Existing file` vs `Proposed file`, alongside conflicts and unknowns. Provide the same information in an ordered text plan.
 
 ## Seven main features in the report
 
@@ -82,10 +82,12 @@ Use `weights`, `ranking` and `choices` to explain selection. Show `coverage` per
 | Endpoint | UI behavior |
 | --- | --- |
 | `POST /jobs` | Send the query, constraints, preferences and optional project context. Save the returned `job_id`. |
-| `GET /jobs/{id}` | Restore `status`, `stage` and any `error` on refresh or after a disconnect. |
-| `GET /jobs/{id}/events` | Use EventSource for `status`, `stage` and `message`. Handle repeat visits to `discover`, `inspect`, `analyze` and `report`. |
-| `GET /jobs/{id}/report` | Read `requirements`, `candidates`, `sources`, `discoveries`, `interfaces`, `coverage` and `limitations`. Derive the plan locally. |
+| `GET /jobs/{id}` | Restore `status`, `stage` and any `error` (`string \| null`) on refresh or after a disconnect. |
+| `GET /jobs/{id}/events` | Use EventSource for `status`, `stage`, `message` and optional `scope`. Highlight matching flow cards live and handle repeat visits to `discover`, `inspect`, `analyze` and `report`. |
+| `GET /jobs/{id}/report` | Read `requirements`, `candidates`, `sources` (JSON array indexed locally by `id`), `discoveries`, `interfaces`, `coverage` and `limitations`. Handle HTTP `409` while running and `500` on failure. Derive the plan locally. |
 
-Join each source ID to its candidate for the repository and commit. Use the backend's validated `permalink` for real sources. Show the bundled lines for illustrative data. Never fabricate links for an unresolved source.
+Join each source ID to its candidate for the repository and commit. Use the backend's optional validated `permalink` for real sources and `kind` (`doc`, `code`, `manifest`) when supplied. Show the bundled lines for illustrative data. Never fabricate links for an unresolved source.
+
+Use explicit status values in ranking: `eligible`, `needs_evidence` (displayed as *Needs evidence*) and `conflict`.
 
 Use React, TypeScript, Tailwind CSS and EventSource. Work on `feat/frontend-...` branches and coordinate contract changes in a pull request. With Person 1, review a tie, a decorator weight of zero, a missing helper and a priority change. Check that reranking leaves the cited lines unchanged.
