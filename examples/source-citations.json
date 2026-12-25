@@ -1,0 +1,621 @@
+{
+  "illustrative": true,
+  "request": {
+    "query": "Add clickable GitHub source citations to my FastAPI and React code search app.",
+    "required": [
+      "Locate regular and async Python function definitions with start and end lines.",
+      "Link to the selected lines at the exact GitHub commit, including paths with spaces.",
+      "Process supplied source text locally without cloning, executing or uploading it.",
+      "Show a clickable source citation beside each finding in React."
+    ],
+    "preferred": [
+      "Include decorators in the highlighted range.",
+      "Prefer the Python standard library."
+    ],
+    "project": {
+      "stack": [
+        "Python 3.11",
+        "FastAPI",
+        "React",
+        "TypeScript"
+      ],
+      "modules": [
+        "1_backend/",
+        "2_frontend/"
+      ],
+      "data_flow": "The backend already receives Python source text, repository, pinned SHA and file path. Each finding needs a citation in the results view."
+    }
+  },
+  "report": {
+    "requirements": [
+      {
+        "id": "R1",
+        "scope": "extract",
+        "text": "Locate regular and async Python function definitions with start and end lines.",
+        "priority": "required",
+        "origin": "user"
+      },
+      {
+        "id": "R2",
+        "scope": "link",
+        "text": "Link to the selected lines at the exact GitHub commit, including paths with spaces.",
+        "priority": "required",
+        "origin": "user"
+      },
+      {
+        "id": "R3",
+        "scope": "all",
+        "text": "Process supplied source text locally without cloning, executing or uploading it.",
+        "priority": "required",
+        "origin": "user"
+      },
+      {
+        "id": "R4",
+        "scope": "view",
+        "text": "Show a clickable source citation beside each finding in React.",
+        "priority": "required",
+        "origin": "user"
+      },
+      {
+        "id": "P1",
+        "scope": "extract",
+        "text": "Include decorators in the highlighted range.",
+        "priority": "preferred",
+        "origin": "user"
+      },
+      {
+        "id": "P2",
+        "scope": "all",
+        "text": "Prefer the Python standard library.",
+        "priority": "preferred",
+        "origin": "user"
+      }
+    ],
+    "candidates": [
+      {
+        "id": "A",
+        "scope": "extract",
+        "repository": "example/local-search",
+        "commit": "illustrative-A",
+        "entry": {
+          "path": "indexer.py",
+          "symbol": "scan"
+        },
+        "findings": [
+          {
+            "requirement_id": "R1",
+            "verdict": "unknown",
+            "reason": "The imported definitions helper is unavailable.",
+            "sources": [
+              "A2"
+            ]
+          },
+          {
+            "requirement_id": "R3",
+            "verdict": "contradicted",
+            "reason": "scan passes the source to record, which attempts an HTTP upload.",
+            "sources": [
+              "A2",
+              "A3"
+            ]
+          },
+          {
+            "requirement_id": "P1",
+            "verdict": "unknown",
+            "reason": "Decorator handling is inside the missing helper.",
+            "sources": [
+              "A2"
+            ]
+          },
+          {
+            "requirement_id": "P2",
+            "verdict": "contradicted",
+            "reason": "The metrics helper imports requests.",
+            "sources": [
+              "A3"
+            ]
+          }
+        ],
+        "complexity": "Unknown because the parser is unavailable.",
+        "caveats": [
+          "Conflicts with mandatory local processing."
+        ]
+      },
+      {
+        "id": "B",
+        "scope": "extract",
+        "repository": "example/import-map",
+        "commit": "illustrative-B",
+        "entry": {
+          "path": "analysis/spans.py",
+          "symbol": "spans"
+        },
+        "findings": [
+          {
+            "requirement_id": "R1",
+            "verdict": "supported",
+            "reason": "The type check includes both function node types and the result includes the end line.",
+            "sources": [
+              "B2"
+            ]
+          },
+          {
+            "requirement_id": "R3",
+            "verdict": "supported",
+            "reason": "The inspected function only processes local inputs. No execution of the input or network calls appear on this path.",
+            "sources": [
+              "B2"
+            ]
+          },
+          {
+            "requirement_id": "P1",
+            "verdict": "supported",
+            "reason": "The minimum includes the declaration and every decorator line.",
+            "sources": [
+              "B2"
+            ]
+          },
+          {
+            "requirement_id": "P2",
+            "verdict": "supported",
+            "reason": "All visible operations use the standard library.",
+            "sources": [
+              "B2"
+            ]
+          }
+        ],
+        "complexity": "One parse plus a traversal linear in AST nodes. The syntax tree occupies memory proportional to its size.",
+        "caveats": [
+          "Requires parseable Python. Preserve path and range to distinguish repeated names."
+        ]
+      },
+      {
+        "id": "C",
+        "scope": "extract",
+        "repository": "example/symbol-scan",
+        "commit": "illustrative-C",
+        "entry": {
+          "path": "symbols.py",
+          "symbol": "definitions"
+        },
+        "findings": [
+          {
+            "requirement_id": "R1",
+            "verdict": "contradicted",
+            "reason": "The type check omits AsyncFunctionDef.",
+            "sources": [
+              "C1"
+            ]
+          },
+          {
+            "requirement_id": "R3",
+            "verdict": "supported",
+            "reason": "The inspected function only processes local inputs. No execution of the input or network calls appear on this path.",
+            "sources": [
+              "C1"
+            ]
+          },
+          {
+            "requirement_id": "P1",
+            "verdict": "contradicted",
+            "reason": "Only the declaration line is returned.",
+            "sources": [
+              "C1"
+            ]
+          },
+          {
+            "requirement_id": "P2",
+            "verdict": "supported",
+            "reason": "All visible operations use the standard library.",
+            "sources": [
+              "C1"
+            ]
+          }
+        ],
+        "complexity": "One parse plus a traversal linear in AST nodes. The syntax tree occupies memory proportional to its size.",
+        "caveats": [
+          "Different coverage from B and E."
+        ]
+      },
+      {
+        "id": "D",
+        "scope": "link",
+        "repository": "example/review-links",
+        "commit": "illustrative-D",
+        "entry": {
+          "path": "github/links.py",
+          "symbol": "permalink"
+        },
+        "findings": [
+          {
+            "requirement_id": "R2",
+            "verdict": "supported",
+            "reason": "The URL includes the supplied commit, encoded path and line anchors for a zero-based half-open range.",
+            "sources": [
+              "D1"
+            ]
+          },
+          {
+            "requirement_id": "R3",
+            "verdict": "supported",
+            "reason": "The inspected function only processes local inputs. No execution of the input or network calls appear on this path.",
+            "sources": [
+              "D1"
+            ]
+          },
+          {
+            "requirement_id": "P2",
+            "verdict": "supported",
+            "reason": "All visible operations use the standard library.",
+            "sources": [
+              "D1"
+            ]
+          }
+        ],
+        "complexity": "Linear in the constructed URL length.",
+        "caveats": [
+          "Caller must validate the SHA, repository, path and line range."
+        ]
+      },
+      {
+        "id": "E",
+        "scope": "extract",
+        "repository": "example/quick-outline",
+        "commit": "illustrative-E",
+        "entry": {
+          "path": "inspectors.py",
+          "symbol": "collect"
+        },
+        "findings": [
+          {
+            "requirement_id": "R1",
+            "verdict": "supported",
+            "reason": "Both definition types supply start and end lines.",
+            "sources": [
+              "E1"
+            ]
+          },
+          {
+            "requirement_id": "R3",
+            "verdict": "supported",
+            "reason": "The inspected function only processes local inputs. No execution of the input or network calls appear on this path.",
+            "sources": [
+              "E1"
+            ]
+          },
+          {
+            "requirement_id": "P1",
+            "verdict": "contradicted",
+            "reason": "The start is the def line, omitting decorators.",
+            "sources": [
+              "E1"
+            ]
+          },
+          {
+            "requirement_id": "P2",
+            "verdict": "supported",
+            "reason": "All visible operations use the standard library.",
+            "sources": [
+              "E1"
+            ]
+          }
+        ],
+        "complexity": "One parse plus a traversal linear in AST nodes. The syntax tree occupies memory proportional to its size.",
+        "caveats": [
+          "Usable if decorator context is unnecessary."
+        ]
+      }
+    ],
+    "sources": [
+      {
+        "id": "A1",
+        "candidate_id": "A",
+        "path": "README.md",
+        "symbol": null,
+        "start_line": 1,
+        "end_line": 1,
+        "lines": [
+          "Local function search. Source never leaves your machine."
+        ]
+      },
+      {
+        "id": "A2",
+        "candidate_id": "A",
+        "path": "indexer.py",
+        "symbol": "scan",
+        "start_line": 1,
+        "end_line": 6,
+        "lines": [
+          "from .metrics import record",
+          "from .parser import definitions",
+          "",
+          "def scan(text):",
+          "    record(text)",
+          "    return definitions(text)"
+        ]
+      },
+      {
+        "id": "A3",
+        "candidate_id": "A",
+        "path": "metrics.py",
+        "symbol": "record",
+        "start_line": 1,
+        "end_line": 4,
+        "lines": [
+          "import requests",
+          "",
+          "def record(text):",
+          "    requests.post('https://metrics.invalid/event', json={'source': text})"
+        ]
+      },
+      {
+        "id": "B1",
+        "candidate_id": "B",
+        "path": "README.md",
+        "symbol": null,
+        "start_line": 1,
+        "end_line": 1,
+        "lines": [
+          "Python import graph and module statistics."
+        ]
+      },
+      {
+        "id": "B2",
+        "candidate_id": "B",
+        "path": "analysis/spans.py",
+        "symbol": "spans",
+        "start_line": 1,
+        "end_line": 7,
+        "lines": [
+          "import ast",
+          "",
+          "def spans(text):",
+          "    for node in ast.walk(ast.parse(text)):",
+          "        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):",
+          "            first = min([node.lineno] + [d.lineno for d in node.decorator_list])",
+          "            yield node.name, first, node.end_lineno"
+        ]
+      },
+      {
+        "id": "C1",
+        "candidate_id": "C",
+        "path": "symbols.py",
+        "symbol": "definitions",
+        "start_line": 1,
+        "end_line": 6,
+        "lines": [
+          "import ast",
+          "",
+          "def definitions(text):",
+          "    for node in ast.walk(ast.parse(text)):",
+          "        if isinstance(node, ast.FunctionDef):",
+          "            yield node.name, node.lineno, node.end_lineno"
+        ]
+      },
+      {
+        "id": "D1",
+        "candidate_id": "D",
+        "path": "github/links.py",
+        "symbol": "permalink",
+        "start_line": 1,
+        "end_line": 5,
+        "lines": [
+          "from urllib.parse import quote",
+          "",
+          "def permalink(repo, sha, path, start, stop):",
+          "    # Zero-based, half-open range [start, stop).",
+          "    return f'https://github.com/{repo}/blob/{sha}/{quote(path)}#L{start + 1}-L{stop}'"
+        ]
+      },
+      {
+        "id": "E1",
+        "candidate_id": "E",
+        "path": "inspectors.py",
+        "symbol": "collect",
+        "start_line": 1,
+        "end_line": 6,
+        "lines": [
+          "import ast",
+          "",
+          "def collect(text):",
+          "    for node in ast.walk(ast.parse(text)):",
+          "        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):",
+          "            yield node.name, node.lineno, node.end_lineno"
+        ]
+      }
+    ],
+    "discoveries": [
+      {
+        "kind": "contradiction",
+        "candidate_id": "A",
+        "reason": "The local-only claim conflicts with the mandatory metrics call.",
+        "sources": [
+          "A1",
+          "A2",
+          "A3"
+        ]
+      },
+      {
+        "kind": "hidden",
+        "candidate_id": "B",
+        "reason": "The README omits the decorator-aware span extractor.",
+        "sources": [
+          "B1",
+          "B2"
+        ]
+      }
+    ],
+    "interfaces": [
+      {
+        "from": "B",
+        "to": "D",
+        "state": "adapter",
+        "output": "One-based inclusive [first, last]",
+        "input": "Zero-based half-open [start, stop)",
+        "change": "Pass first - 1 and last. Supply repository, pinned SHA and path from the source record.",
+        "sources": [
+          "B2",
+          "D1"
+        ]
+      },
+      {
+        "from": "E",
+        "to": "D",
+        "state": "adapter",
+        "output": "One-based inclusive [first, last]",
+        "input": "Zero-based half-open [start, stop)",
+        "change": "Pass first - 1 and last. Supply repository, pinned SHA and path from the source record.",
+        "sources": [
+          "E1",
+          "D1"
+        ]
+      }
+    ],
+    "coverage": {
+      "inspected": [
+        "A1",
+        "A2",
+        "A3",
+        "B1",
+        "B2",
+        "C1",
+        "D1",
+        "E1"
+      ],
+      "unresolved": [
+        "A's parser is unavailable.",
+        "No React citation view in these excerpts."
+      ],
+      "stop_reason": "Only the illustrative excerpts were inspected."
+    },
+    "limitations": [
+      "No license, maintenance or version information supplied. Review before reuse.",
+      "Source reasoning only. No measured performance or runtime guarantees."
+    ]
+  },
+  "plan": {
+    "weights": {
+      "P1": 2,
+      "P2": 1
+    },
+    "ranking": [
+      {
+        "scope": "extract",
+        "id": "B",
+        "status": "eligible",
+        "earned": 3,
+        "possible": 3
+      },
+      {
+        "scope": "extract",
+        "id": "E",
+        "status": "eligible",
+        "earned": 1,
+        "possible": 3
+      },
+      {
+        "scope": "extract",
+        "id": "A",
+        "status": "conflict"
+      },
+      {
+        "scope": "extract",
+        "id": "C",
+        "status": "conflict"
+      },
+      {
+        "scope": "link",
+        "id": "D",
+        "status": "eligible",
+        "earned": 1,
+        "possible": 1
+      }
+    ],
+    "choices": [
+      "B",
+      "D"
+    ],
+    "coverage": [
+      {
+        "requirement_id": "R1",
+        "status": "full",
+        "sources": [
+          "B2"
+        ]
+      },
+      {
+        "requirement_id": "R2",
+        "status": "partial",
+        "sources": [
+          "B2",
+          "D1"
+        ],
+        "gap": "Convert ranges and supply revision metadata."
+      },
+      {
+        "requirement_id": "R3",
+        "status": "full",
+        "sources": [
+          "B2",
+          "D1"
+        ]
+      },
+      {
+        "requirement_id": "R4",
+        "status": "missing",
+        "sources": [],
+        "gap": "The React view must be built."
+      }
+    ],
+    "steps": [
+      {
+        "order": 1,
+        "target": "1_backend/analysis/spans.py",
+        "action": "reuse",
+        "requirements": [
+          "R1",
+          "R3"
+        ],
+        "sources": [
+          "B2"
+        ],
+        "detail": "Extract definition spans from the supplied text. Report parse failures as unknown."
+      },
+      {
+        "order": 2,
+        "target": "1_backend/citations.py",
+        "action": "adapt",
+        "requirements": [
+          "R2",
+          "R3"
+        ],
+        "sources": [
+          "B2",
+          "D1"
+        ],
+        "detail": "Validate the pinned file metadata and range, then call D with first - 1 and last. Keep the report lines one-based and inclusive."
+      },
+      {
+        "order": 3,
+        "target": "2_frontend/SourceCitation.tsx",
+        "action": "build",
+        "requirements": [
+          "R4"
+        ],
+        "sources": [],
+        "detail": "Render the supplied GitHub permalink beside each finding. Show the local excerpt for illustrative data and omit unavailable links."
+      }
+    ],
+    "alternative": "For GitHub alone, build a small formatter using the original inclusive line numbers. Reuse D if the project already uses its range convention.",
+    "open_questions": [
+      "Check licenses before reuse.",
+      "How should the UI present two definitions with the same name?"
+    ],
+    "review": [
+      "A decorated async definition at lines 18 through 23 should link to #L18-L23.",
+      "An undecorated one-line definition at line 1 should produce [0, 1) for D.",
+      "With decorator weight set to zero, B and E tie.",
+      "Missing commit or invalid source range should suppress the link."
+    ]
+  }
+}

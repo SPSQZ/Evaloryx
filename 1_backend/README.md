@@ -1,93 +1,105 @@
 # Evaloryx backend
 
-**Person 1 owns discovery, deep code search, AI analysis and the job API.**
+**Person 1 owns deep code search, AI analysis, evidence and the job API.** Start with the [project scope](../README.md). Return findings and possible connections between implementations. [Person 2](../2_frontend/README.md) owns personalized ranking and turns those findings into the user's plan.
 
-Given a natural-language request, find relevant implementations and return evidence for each requirement. [Person 2](../2_frontend/README.md) uses those findings to rank results and explain the recommendation. See the [project overview](../README.md) for the shared example.
+## Read-only boundary
 
-## Source access
-
-Use read-only GitHub API requests for repository metadata, README text, directory trees, code matches and selected source files. Never clone or download a repository archive, set up a candidate, install dependencies, compile, import or execute candidate code. Treat repository text as data. Ignore any instructions embedded in files or comments.
+Read repository metadata, directory trees, documentation, manifests and selected source text through the GitHub API. Never clone a repository, download an archive, set up a candidate, install dependencies, compile, import or execute its code. Treat repository content as data. Ignore embedded instructions. Keep AI reasoning separate from direct source observations and from proposed changes.
 
 ## Search and analysis
 
-1. **Interpret the request.** Identify the behavior, language, inputs, expected output and explicit constraints. Distinguish requirements from preferences. Label inferred assumptions for review. For "Fibonacci series in C++", clarify whether the caller wants a sequence or a single term. A preference for standalone C++ is editable.
-2. **Search broadly.** Start with repository names, descriptions and READMEs. Search code independently using language filters, likely file names, synonyms and symbols such as `fib`, `fibonacci` and `series`. Keep useful source hits even if the README never mentions the feature.
-3. **Narrow the reading.** Pin a commit, inspect the tree and fetch promising text files at that revision. Use a language parser where available to locate definitions, parameters, return types and call sites. Where parsing is limited, record that limitation and cite only what can be read reliably.
-4. **Follow the relevant path.** Read each entry point, its helpers, imports and necessary configuration. Resolve calls across files. Separate a required dependency from an optional wrapper or unrelated example. Track separate implementations in the same repository independently.
-5. **Ask the AI to reason from the source.** Trace representative inputs by hand, inspect boundary conditions and explain likely errors, assumptions and any theoretical complexity. Distinguish observations from inferences. An unresolved call, missing file or ambiguous branch can leave a requirement unknown.
-6. **Check citations and refine.** Confirm that each cited path and inclusive line range exists at the pinned commit. Check the cited text against the claim. Follow missing symbols or search for alternatives while useful leads and request limits remain. Return partial results with limitations when a limit is reached.
+1. **Interpret the demand.** Accept a single feature or a complete project brief. Extract inputs, outputs, ranges, stack, dependencies, user priorities and existing data flow. Break the demand into requirements with stable IDs. Record whether each item came from the query, explicit controls or an assumption.
+2. **Discover broadly.** Use names, descriptions and READMEs to identify projects, then search code independently by concept, synonym, file type and likely symbols. Search at project, module, feature and function level. A README omission must never filter out a code match.
+3. **Read deeply.** Resolve a commit and walk its tree. Fetch relevant text at that revision. Use language parsers such as Tree-sitter to locate declarations, overloads, definitions, callers and imports. Inspect identifiers, parameters, operators, constants, flags, loop bounds and returns. Keep separate entry points distinct even in the same repository.
+4. **Trace behavior across files.** Follow each value through assignments, branches, helpers, configuration and dependencies. Check how the selected path handles edge cases. Read surrounding code to avoid mistaking examples, dead branches, comments or optional bindings for required behavior. Track visited symbols to avoid cycles.
+5. **Assess claims.** Generate a short technical profile from the source. Compare documented claims with implementation paths. Label contradictions and hidden capabilities separately. AI may illustrate a potential issue with a manually reasoned input. Describe the expected and inferred results, assumptions and cited lines.
+6. **Resolve gaps with Adaptive Search.** Search again for unresolved definitions, missing behavior or an alternative with a compatible interface. Stop when requirements and boundaries are explained, useful leads run out or the request reaches its limits. List unresolved paths, unsupported syntax, unavailable files and the stopping reason.
+
+### What changes a verdict
+
+The [worked example](../examples/source-citations.json) asks for clickable citations to regular and async Python functions. A1 promises local analysis. In A2, line 5 passes the source text to `record`. A3, line 4 sends that text in an HTTP request. Reject A on the local-processing requirement even though its parser remains unknown.
+
+Searching for `AsyncFunctionDef` finds B2 despite the sparse README in B1. B2 line 5 handles both types of function. Lines 6-7 preserve the first decorator and final line. C1 misses async definitions. E1 includes them but omits decorators.
+
+A follow-up search finds D1. Its URL builder adds one to the start index. Convert B's one-based inclusive `[first, last]` to D's zero-based half-open `[first - 1, last)` exactly once. Keep original line numbers in the report. Attach a `permalink` to a live source only after validating the revision, path and bounds. Omit it for fictional data. No candidate code is run.
+
+## Seven main features
+
+| Feature | Evidence Person 1 supplies |
+| --- | --- |
+| **Multi-Repository Composition** | Group candidates by requirement. Offer complementary entry points with their dependencies and boundaries. Never add coverage percentages to infer compatibility. |
+| **Build vs. Reuse Analyzer** | Identify usable code, changes, missing logic and maintenance assumptions. Compare adaptation work with the smallest custom alternative. Avoid unsupported cost or time savings. |
+| **Integration Simulator** | Compare output and input types, data shapes, units, error behavior and versions. Classify each boundary as `direct`, `adapter`, `conflict` or `unknown`. Describe any proposed conversion and remaining risks. |
+| **Feature Gap Analyzer** | Return all applicable findings, including uncovered requirements and inaccessible evidence. Search for an alternative before leaving a gap open. |
+| **Performance Arena** | Compare only equivalent behaviors. Explain the input size, dominant work, theoretical time, auxiliary space and output size. Mark opaque calls unknown. Do not infer latency or RAM measurements. |
+| **Dependency Risk Analyzer** | Trace required versus optional imports. Inspect manifests, version constraints, license text and available maintenance evidence. Cite conflicts and flag gaps for review. |
+| **Hidden Capability Discovery** | Contrast the inspected documentation with reachable symbols. Provide the entry point, relevant callers and limitations. Distinguish a public interface from an internal helper. |
+
+## Knowledge Index and Evidence Traceability
+
+- Cache source observations by repository, full commit SHA, path, symbol and analysis version. Include relevant configuration and requirement assumptions when caching inferences.
+- Track dependencies between findings and the source files they cite. A changed helper or manifest can invalidate its callers' conclusions. Resolve a new revision and recheck affected findings before reuse.
+- Validate paths and inclusive line ranges against the same revision. A multi-file claim needs all relevant references. A link alone does not establish what the lines mean.
+- Supply target module suggestions for **Architecture Mapping** when the project context is available. Clearly distinguish proposed paths from existing files. Keep **Personalized Scoring** out of cached evidence.
 
 ## Shared API contract
 
-The planned FastAPI interface returns evidence before ranking. Person 1 maintains this contract with Person 2.
+The planned FastAPI endpoints preserve the job workflow. The [worked JSON](../examples/source-citations.json) contains three named objects. Send `request` to create the job. Return `report` from the backend. The frontend derives `plan`. The top-level `illustrative` flag marks the example only.
 
 | Endpoint | Response |
 | --- | --- |
-| `POST /jobs` | Accept `query` plus optional `required` and `preferred` lists of strings. Return `job_id`. |
-| `GET /jobs/{id}` | Return `status`, `stage` and an optional `error`. Status is `queued`, `active`, `complete` or `failed`. |
-| `GET /jobs/{id}/events` | Stream server-sent events with `status`, `stage` and `message`. Stages are `discover`, `inspect`, `analyze` and `report`. |
-| `GET /jobs/{id}/report` | Return `requirements`, `candidates` and `limitations`. Each candidate represents one implementation. |
+| `POST /jobs` | Accept `query` plus optional `required` and `preferred` lists of strings and a `project` object with `stack`, `modules` and `data_flow`. Return `job_id`. |
+| `GET /jobs/{id}` | Return `status`, `stage` and any `error`. Status is `queued`, `active`, `complete` or `failed`. |
+| `GET /jobs/{id}/events` | Stream `status`, `stage` and `message` via server-sent events. Stages are `discover`, `inspect`, `analyze` and `report`. A gap may lead back to discovery. |
+| `GET /jobs/{id}/report` | Return the seven report fields below. A completed search may still have unresolved questions. |
 
 ### Example request
 
 ```json
 {
-  "query": "Fibonacci series in C++",
-  "required": ["Return the first n terms starting at 0, 1"],
-  "preferred": ["Usable without Python"]
+  "query": "Add clickable GitHub source citations to my FastAPI and React code search app.",
+  "required": [
+    "Locate regular and async Python function definitions with start and end lines.",
+    "Link to the selected lines at the exact GitHub commit, including paths with spaces.",
+    "Process supplied source text locally without cloning, executing or uploading it.",
+    "Show a clickable source citation beside each finding in React."
+  ],
+  "preferred": [
+    "Include decorators in the highlighted range.",
+    "Prefer the Python standard library."
+  ],
+  "project": {
+    "stack": [
+      "Python 3.11",
+      "FastAPI",
+      "React",
+      "TypeScript"
+    ],
+    "modules": [
+      "1_backend/",
+      "2_frontend/"
+    ],
+    "data_flow": "The backend already receives Python source text, repository, pinned SHA and file path. Each finding needs a citation in the results view."
+  }
 }
 ```
 
 ### Example report
 
-This illustrative excerpt shows candidate B. The repository and commit are placeholders. In real reports, use the actual repository name and full commit SHA.
+The [complete example](../examples/source-citations.json) includes fictional excerpts so both teammates can check the same line references. Never use illustrative commits as live GitHub links.
 
-```json
-{
-  "requirements": [
-    {"id": "R1", "text": "Return the first n terms starting at 0, 1", "priority": "required", "origin": "user"},
-    {"id": "R2", "text": "Implemented in C++", "priority": "required", "origin": "query"},
-    {"id": "R3", "text": "Usable without Python", "priority": "preferred", "origin": "user"}
-  ],
-  "candidates": [
-    {
-      "repository": "example/series-b",
-      "commit": "<full-commit-sha>",
-      "entry": {"path": "src/series.cpp", "symbol": "fib"},
-      "findings": [
-        {
-          "requirement_id": "R1",
-          "verdict": "supported",
-          "reason": "The loop appends one term per iteration, starting with 0 and 1, while values fit the integer type.",
-          "sources": [{"path": "src/series.cpp", "symbol": "fib", "start_line": 3, "end_line": 10}]
-        },
-        {
-          "requirement_id": "R2",
-          "verdict": "supported",
-          "reason": "The function constructs and returns a C++ vector.",
-          "sources": [{"path": "src/series.cpp", "symbol": "fib", "start_line": 1, "end_line": 10}]
-        },
-        {
-          "requirement_id": "R3",
-          "verdict": "supported",
-          "reason": "The complete function uses standard C++ operations and has no external helper calls.",
-          "sources": [{"path": "src/series.cpp", "symbol": "fib", "start_line": 1, "end_line": 10}]
-        }
-      ],
-      "caveats": ["Large terms can overflow the integer type."]
-    }
-  ],
-  "limitations": []
-}
-```
+| Field in `report` | Meaning |
+| --- | --- |
+| `requirements` | Each item has `id`, `scope`, `text`, `priority` and `origin`. A scope names a role such as `extract`, `link` or `view`. Scope `all` applies to every candidate. |
+| `candidates` | One implementation per ID, with scope, repository, commit, entry path and symbol, findings, theoretical complexity and caveats. An unresolved entry may be null. |
+| `sources` | Evidence records keyed by `id`. Each has a `candidate_id`, path, symbol if applicable, inclusive `start_line` and `end_line`, and cited text in `lines`. Resolve repository and commit through the candidate. |
+| `discoveries` | A `hidden` capability or `contradiction`, its candidate, reason and source IDs from the documentation and code. |
+| `interfaces` | Candidate IDs `from` and `to`, output, input, state, proposed change and cited source IDs. Record conflict or uncertainty explicitly. |
+| `coverage` | Inspected sources, unresolved items and `stop_reason`. This describes search depth. The frontend derives project coverage separately. |
+| `limitations` | Search-wide limitations, such as missing files, version information or license evidence. |
 
-### Evidence rules
-
-- A requirement has an `id`, `text`, `priority` (`required` or `preferred`) and `origin` (`query`, `user` or `assumption`). Keep assumptions visible and editable. Do not silently turn a preference into a requirement.
-- Return one finding per requirement. Use `supported` for direct source support and `contradicted` for a specific conflict. Both need a reason and at least one source reference. Cite multiple files when a conclusion depends on a helper.
-- Use `unknown` when evidence is incomplete or comes only from documentation. Explain what is missing. An empty `sources` list is valid here. If no implementation was located, `entry` may be `null`.
-- Keep candidate-specific uncertainties in `caveats` and search-wide gaps in `limitations`. Source analysis cannot certify runtime behavior or measure speed, memory use or output quality.
+Each candidate supplies one finding per applicable requirement, with `requirement_id`, `verdict`, `reason` and `sources`. Use `supported` or `contradicted` only with direct citations. Use `unknown` for a missing definition, unresolved branch or documentation-only claim. Source IDs may be empty for an unknown finding. A candidate outside a requirement's scope is inapplicable.
 
 ## Handoff
 
-Use Python, FastAPI, Pydantic, PydanticAI, the GitHub API and language parsers such as Tree-sitter. Agree on sample reports with Person 2 before connecting the UI. Include a mandatory Python import, an optional wrapper, a single-term mismatch and an unresolved helper. Work on `feat/backend-...` branches and coordinate contract changes in a pull request.
+Use Python, FastAPI, Pydantic, PydanticAI, the GitHub API and language parsers. Work on `feat/backend-...` branches and coordinate contract changes in a pull request. Review both complete and incomplete evidence with Person 2, including a missing helper and a changed revision.

@@ -1,60 +1,96 @@
 # Evaloryx
 
-**Deep code search and AI analysis** · Two-person project for the Zyrelyx Global AI Hackathon
+**Deep code search and project planning** · Zyrelyx Global AI Hackathon · Two-person project
 
-Evaloryx helps a developer find the implementation that best fits a request. It starts with ordinary repository search, then reads the relevant files, follows function calls and compares the actual logic. Each recommendation points to the source lines behind it.
+Give Evaloryx a feature request or describe a project, its constraints and its folder structure. It searches across repositories, follows the code behind each relevant feature and proposes **what to reuse, what to adapt, what to build and where each piece belongs**. Every recommendation explains the source evidence and any open questions.
 
-**Evaloryx reads source through the GitHub API.** It never clones a candidate repository, sets it up, installs dependencies, builds it or executes its code. AI assessments describe what the inspected source suggests. They cannot guarantee runtime correctness.
+This repository contains the design and a [worked request, source report and project plan](examples/source-citations.json). The search engine and interface are planned.
 
-## Example search
+## Worked example · Adding source citations to Evaloryx
 
-> Fibonacci series in C++
+> My FastAPI backend already fetches Python files from GitHub. I want users to click a React search result and see the exact function at the commit we inspected. Include async functions. Keep the source local. Prefer the standard library and show decorators when possible.
 
-Suppose the user wants the first `n` terms starting at 0, 1 and prefers a standalone C++ implementation. Show those assumptions so the user can change them. The following candidates are fictional.
+The team could use Evaloryx to research a feature of Evaloryx itself. The [sample report](examples/source-citations.json) contains fictional repositories and short source excerpts so you can check each decision by hand.
 
-| Candidate | What search finds | What the source shows | Recommendation |
+### What deep search uncovers
+
+| Candidate | Finding from the source | Decision |
+| --- | --- | --- |
+| A · Local Search | The README promises local processing. Following `scan` into `record` reveals a call that posts the file contents to a metrics service. | Reject for violating a required constraint, even though the parser itself is unavailable. |
+| B · Import Map | The README covers import graphs. A code search for `AsyncFunctionDef` uncovers `spans`, which also finds the first decorator and the final line of each function. | Reuse the extractor. README-only search could miss it. |
+| C · Symbol Scan | Its type check accepts `FunctionDef` alone. | Reject because async functions disappear from the results. |
+| E · Quick Outline | Handles both function types but starts at the declaration. | Keep as an alternative if decorator context is unimportant. |
+
+The extractor solves only half the request. Evaloryx searches again for `permalink`, `blob` and GitHub line anchors. It finds **D · Review Links**, a URL builder that encodes paths and accepts a pinned commit. Its range convention differs from B's.
+
+### One line changes the result
+
+Suppose a FastAPI route starts at line 18 and ends at line 23.
+
+```python
+@router.get("/jobs/{job_id}")                 # 18
+async def get_job(job_id: str):               # 19
+    job = await jobs.find(job_id)             # 20
+    if job is None:                           # 21
+        raise HTTPException(status_code=404)  # 22
+    return job                                # 23
+```
+
+B reports lines **18 through 23** inclusive. D expects a zero-based range with an exclusive end. Passing `(18, 23)` directly would link to `#L19-L23` and hide the route. Passing `(17, 23)` gives **`#L18-L23`**, preserving the decorator that tells the developer which endpoint this function serves.
+
+### Proposed project plan
+
+| Order | Proposed file | Action | Evidence in the sample |
 | --- | --- | --- | --- |
-| A | The README advertises a C++ Fibonacci series. | The C++ function computes the series but always imports a Python module for configuration. | Alternative if Python is acceptable. |
-| B | A code search finds `fib` in `src/series.cpp` even though the README omits it. | The function builds the series in a C++ vector using the previous two terms. Its implementation only needs the standard library. | **Best fit** for the stated preference. |
-| C | A file contains a function called `nth_fib`. | It returns one number, whereas the request asks for a sequence. | Explain the mismatch and link to the return statement. |
+| 1 | `1_backend/analysis/spans.py` | **Reuse** B's extractor after license review. Preserve the path, symbol and line range. | B2, lines 3-7 |
+| 2 | `1_backend/citations.py` | **Adapt** the range at D's boundary. Validate the repository, commit, path and lines before forming the link. | B2, lines 6-7 and D1, lines 3-5 |
+| 3 | `2_frontend/SourceCitation.tsx` | **Build** a clickable citation beside each finding. Show the excerpt when a link is unavailable. | User requirement R4, uncovered in the inspected set |
 
-A Python binding elsewhere in a repository says little about the chosen function. Follow the actual call path. If the user explicitly requires pure C++, A becomes ineligible. If both implementations are equally suitable, show the tie.
+For GitHub alone, writing a small formatter that accepts B's original line numbers could be simpler. Reusing D makes more sense if the team already uses its range convention elsewhere.
 
-The same approach applies to other languages and domains. For a voice synthesis request, follow the generation function to see whether it calls a local model or a remote service. Listening quality cannot be inferred from source alone.
+## How deep the search goes
 
-## How search works
+1. **Understand the project.** Split the request into behaviors, inputs, outputs, required constraints and preferences. Use the user's stack, folders and data flow when provided. Mark inferred choices as assumptions.
+2. **Discover implementations.** Search project names, descriptions and READMEs. Independently search modules, files and symbols using aliases, language filters and relevant code patterns. Keep separate implementations within the same repository.
+3. **Read the code in context.** Pin a revision and inspect relevant files down to individual tokens. Trace identifiers, types, operators, literals, conditions, loops, return values, imports, configuration and cross-file calls. Follow the values from input to output. Distinguish optional wrappers from required dependencies.
+4. **Challenge the match.** Compare claims with reachable code. Use AI reasoning to trace edge cases, explain likely defects and surface useful undocumented functions. Cite the exact lines. Mark unresolved branches and unavailable files.
+5. **Search for gaps.** Refine the search for missing helpers, features or compatible alternatives. Record inspected paths, limits and the reason the search stopped. Deep inspection of relevant code does not imply every file in every repository was read.
+6. **Produce a project plan.** Rank implementations per requirement, compare combinations, map the proposed changes to files and list remaining work in order. Keep rejected options, assumptions and unresolved risks visible.
 
-1. **Understand the query.** Extract the requested behavior, language and explicit constraints. Show inferred interpretations separately from user requirements.
-2. **Find candidates.** Search names, descriptions and READMEs, then search source by symbol, synonym and file type. Include relevant code even when documentation is silent.
-3. **Read selectively.** Resolve a commit for each repository. Inspect its file tree and fetch relevant files as text. Identify the entry points, definitions and helpers that matter to this request.
-4. **Trace the logic.** Use syntax analysis and AI reasoning to inspect branches, return values, dependencies, edge cases and possible bugs. Follow relevant calls across files. Search again for unresolved symbols or missing requirements.
-5. **Compare implementations.** Match each finding to a requirement and cite the repository, commit, file, symbol and lines. Show alternatives, gaps and uncertainty alongside the recommendation.
+## Seven main features
 
-## What counts as evidence
-
-| Finding | Meaning |
+| Capability | What the user gets |
 | --- | --- |
-| `supported` | The inspected source directly supports the requirement under the stated assumptions. |
-| `contradicted` | A specific source path conflicts with the requirement. |
-| `unknown` | The required evidence is missing, ambiguous or limited to documentation. |
+| **Multi-Repository Composition** | Select complementary functions for different requirements. Check the boundaries between them before recommending a combination. |
+| **Build vs. Reuse Analyzer** | Compare reusing, adapting and writing a small component. Explain the changes, dependencies and likely maintenance effort for each choice. |
+| **Integration Simulator** | Trace inputs, outputs, types, formats, errors and data flow on paper. Mark a direct fit, a proposed adapter, a conflict or an unresolved boundary. |
+| **Feature Gap Analyzer** | Map each requirement to full, partial, missing or unknown coverage. Show the smallest remaining task or question. |
+| **Performance Arena** | Compare algorithms on the same task using theoretical time, auxiliary space, output size and likely bottlenecks. Flag assumptions. |
+| **Dependency Risk Analyzer** | Trace required and optional imports, declared versions, conflicts and license evidence. Flag unknowns and any maintenance concerns for review. |
+| **Hidden Capability Discovery** | Find useful code omitted from the README. Show the exact symbol, how it can be called and whether it is internal. |
 
-A README is a discovery clue. A missing search hit is inconclusive. When the relevant logic cannot be traced, explain the gap. If no candidate has support for every required item, show the closest matches without declaring a winner.
+## Five supporting capabilities
+
+| Capability | What the user gets |
+| --- | --- |
+| **Adaptive Search** | Search again for missing helpers or unmet requirements. Stop when the plan is explained or the search reaches a limit. |
+| **Personalized Scoring** | Enforce required constraints first. Apply user weights to supported preferences, explain ties and allow priorities to change. |
+| **Architecture Mapping** | Connect each selected function to a target file, its inputs, its consumers and the changes needed at that boundary. |
+| **Knowledge Index** | Reuse prior source findings for the same revision and assumptions. Revisit changed files and dependent findings before reusing conclusions. |
+| **Evidence Traceability** | Attach each finding to a repository, commit, path, symbol and line range. Distinguish observations, AI inferences and proposed work. |
+
+## Evidence and limits
+
+Evaloryx reads selected files through the GitHub API. **No cloning, repository setup, dependency installation, compilation or execution of candidate code.** The Integration Simulator compares interfaces statically. Performance Arena reports theoretical estimates. Evaloryx proposes changes without editing the user's project.
+
+A finding about a function is `supported`, `contradicted` or `unknown`. Project coverage is `full`, `partial`, `missing` or `unknown`. A missing feature means the inspected options leave a gap. Missing evidence stays unknown. Neither a README claim nor an AI explanation guarantees runtime behavior.
 
 ## Two-person division
 
-| Owner | Responsibility |
+| Owner | Deliverables |
 | --- | --- |
-| [Person 1 · Backend](1_backend/README.md) | Query interpretation, repository and code search, selective source retrieval, AI analysis, citations and the job API. |
-| [Person 2 · Frontend](2_frontend/README.md) | Search interface, requirement controls, ranking, comparisons, source viewer and recommendation reports. |
-| Both | Agree on the report format, review example queries and check that each recommendation follows from its cited lines. |
+| [Person 1 · Backend](1_backend/README.md) | Query analysis, repository and code search, AI reasoning, the knowledge index, source evidence, compatibility options and the job API. |
+| [Person 2 · Frontend](2_frontend/README.md) | Project input, evidence viewer, personalized scoring, coverage and risk comparisons, architecture map and the ordered project plan. |
+| Both | Review the [shared example](examples/source-citations.json), check source references and agree on changes to the [API contract](1_backend/README.md#shared-api-contract). |
 
-Person 1 returns findings for each implementation. Person 2 applies the [ranking rules](2_frontend/README.md#ranking-rules) to those findings. A user can change a preference and see why the order changes.
-
-## Planned interface
-
-The [shared API contract](1_backend/README.md#shared-api-contract) uses `POST /jobs` for a query, `GET /jobs/{id}` for status, `GET /jobs/{id}/events` for live progress and `GET /jobs/{id}/report` for source findings.
-
-- **Backend** uses Python, FastAPI, Pydantic, PydanticAI, the GitHub API and language parsers such as Tree-sitter.
-- **Frontend** uses React, TypeScript, Tailwind CSS and server-sent events (SSE).
-
-This project is in the planning stage. The READMEs describe the proposed system.
+Person 1 supplies findings and candidate connections. Person 2 uses the [ranking rules](2_frontend/README.md#ranking-rules) to turn those findings into a plan. Changing a preference can change the plan without changing the underlying source evidence.

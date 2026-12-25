@@ -1,65 +1,91 @@
 # Evaloryx frontend
 
-**Person 2 owns the search interface, ranking, comparisons, source viewer and decision reports.**
+**Person 2 owns the search experience, personalized scoring, comparisons, architecture map and project plan.** The interface should let a developer follow a requirement all the way to the recommended code, the file it would affect and the work that remains.
 
-The interface should answer three questions for each result. Which implementation fits? Which lines support that conclusion? What is still uncertain?
-
-Read the [project overview](../README.md) and use the [shared API contract and example report](../1_backend/README.md#shared-api-contract) from Person 1. All findings come from read-only source analysis. Evaloryx never clones, sets up, builds or executes the repositories it finds.
+Start with the [project overview](../README.md), the [shared API contract](../1_backend/README.md#shared-api-contract) and the [worked example](../examples/source-citations.json). Person 1 returns the source report. Person 2 derives and displays the plan. Evaloryx never clones, sets up, builds or executes candidate code or edits a user's project.
 
 ## Search experience
 
-1. **Query.** Accept a plain-language request in any domain. Let the user specify required behavior and preferences. Display inferred assumptions separately and let the user correct them.
-2. **Progress.** Show discovery, file inspection, AI analysis and report preparation. Keep partial results useful and show any limits on the search.
-3. **Comparison.** Show a row per implementation, even when two functions come from one repository. Compare the language, expected behavior, required dependencies and findings for each requirement.
-4. **Source viewer.** Open the function at its pinned commit, highlight the cited lines and let users follow the relevant helpers. Distinguish README claims, direct code observations and AI interpretations.
-5. **Recommendation.** Explain why a result fits, what would change its rank and which caveats matter. Put the relevant source link beside each factual claim.
+1. **Project brief.** Start with a text query. Accept optional feature lists, technology stack, folders and data flow. Separate mandatory requirements, adjustable preferences and editable assumptions.
+2. **Adaptive Search.** Show repository discovery, files and symbols being inspected, unresolved calls and the specific gap behind a follow-up search. Show why the search stopped and which sources were inaccessible.
+3. **Evidence Traceability.** Make each finding open the cited lines at the pinned revision. Let the user follow a call from entry point to helper. Separate documentation, source observations, AI inferences and proposed work.
+4. **Comparison.** Group results by requirement, then by implementation. Two functions in the same repository may deserve different verdicts. Show a compact profile with behavior, dependencies, complexity, constraints, caveats and relevant files.
+5. **Architecture Mapping.** Draw or list the flow from user input through proposed components to the expected output. Label existing files, proposed paths, adapters, conflicts and unknowns. Provide the same information in an ordered text plan.
+
+## Seven main features in the report
+
+| Feature | What to show |
+| --- | --- |
+| **Multi-Repository Composition** | A selected function for each role, alternatives and the connections that still require work. |
+| **Build vs. Reuse Analyzer** | Compare adopting a component, adapting it and writing a small replacement. Explain maintenance trade-offs and assumptions behind effort estimates. |
+| **Integration Simulator** | Show each producer's output beside the consumer's input. Mark `direct`, `adapter`, `conflict` or `unknown`. Describe the proposed change. Call this a static assessment. |
+| **Feature Gap Analyzer** | A requirement-by-requirement coverage table with the next action for each gap. |
+| **Performance Arena** | Compare equivalent tasks by theoretical time, auxiliary space and output size. Explain assumptions. Never display estimates as measured runtime results. |
+| **Dependency Risk Analyzer** | Show required and optional dependencies, version conflicts, license questions and maintenance evidence. Keep unavailable information visible. |
+| **Hidden Capability Discovery** | Link useful undocumented functions to their definitions. Pair conflicting README claims with the code that challenges them. |
 
 ## Ranking rules
 
-Person 1 supplies a finding for each requirement. Person 2 applies these rules consistently in the comparison and report.
+**Personalized Scoring** applies separately to each role. Consider its own requirements and those scoped to `all`. A link formatter should never lose points for skipping a preference that only applies to a parser.
 
-| Evidence for required items | Display | Ranking treatment |
+| Required findings | Display | Treatment |
 | --- | --- | --- |
-| Any `contradicted` | Conflicts with request | Keep visible with the conflicting lines. Exclude from recommendations. |
-| No conflicts, but one or more `unknown` | Needs more evidence | Show separately and explain the unresolved item. |
-| All `supported` | Matches required items | Rank by the number of supported preferences. |
+| Any `contradicted` | Conflict | Show the conflicting lines and exclude that option. |
+| No conflict, but at least one `unknown` or missing finding | Needs evidence | Keep separate from eligible matches. Explain what would resolve it. |
+| All `supported` | Eligible | Apply preference weights. |
 
-- Count a preference only when it is `supported`. An `unknown` preference earns no credit and stays visibly distinct from a contradiction. Show ties rather than inventing a difference.
-- Treat missing findings as `unknown`. A README mention, repository star count or language tag alone cannot establish a match.
-- If no result meets all required items, explain the closest alternatives and gaps. Do not declare a winner.
-- Recalculate the order locally when a user changes the priority of an existing requirement. Request fresh analysis for a new or changed behavior.
-- Use the label **AI assessment from source**. Never present inferred correctness as a successful test or a complexity estimate as measured performance.
+- Each applicable preference has a nonnegative user weight, defaulting to 1. Add the weights of supported preferences for **earned** points. Sum all applicable preference weights for **possible** points. Show both. Unknowns earn no credit and remain visibly distinct from contradictions.
+- Keep equal scores tied. With zero possible points, present eligible options without a preference ranking. Avoid comparing scores across roles.
+- Check connections before proposing a combination. Exclude conflicting connections, label proposed adapters, and leave unresolved connections open. If no suitable option exists, show the gap and suggested next step.
+- Recompute ranking, connections, coverage and affected plan steps when the user changes priorities. Reuse the **Knowledge Index** through Person 1's API for unchanged evidence. A change in required behavior, project assumptions or source revision needs fresh analysis.
 
-## Worked comparison
+## From source findings to the project plan
 
-> Fibonacci series in C++
+The fictional [example](../examples/source-citations.json) shows how to add source links to Evaloryx itself. Give decorator context weight 2 and standard-library use weight 1. Supporting async definitions and keeping source local are mandatory for the extractor.
 
-The illustrative request requires the first `n` terms starting at 0, 1 and a C++ implementation. The user prefers to avoid Python.
+| Role | Source assessment | Result |
+| --- | --- | --- |
+| Extractor A | A metrics helper sends source to an external service despite a local-only claim. | Conflict. Show both the README and helper. |
+| Extractor B | An undocumented helper handles sync and async definitions and includes decorators. | 3/3. Preferred. |
+| Extractor C | Only regular function definitions match. | Conflict. |
+| Extractor E | Handles both kinds of definition but starts below the decorators. | 1/3. Ties with B if decorator weight is zero. |
+| Link builder D | Formats pinned links with encoded paths using the standard library. | 1/1. Needs a range adapter. |
 
-| Finding | A · C++ with Python configuration | B · Standalone C++ | C · Single term |
-| --- | --- | --- | --- |
-| Returns the series | Supported | Supported | Contradicted |
-| Implemented in C++ | Supported | Supported | Supported |
-| Usable without Python | Contradicted | Supported | Supported |
-| Result | Alternative | **Best fit** | Conflicts with request |
+**Proposed data flow**
 
-**Example explanation**
+```text
+Pinned Python file
+  -> 1_backend/analysis/spans.py     B returns lines 18 through 23
+  -> 1_backend/citations.py          D receives [17, 23) and emits #L18-L23
+  -> 2_frontend/SourceCitation.tsx   Show get_job with its route decorator
+```
 
-B returns a vector of terms using the previous two values. A computes the same sequence but its function always imports a Python configuration module. C returns only one term. Large terms can overflow B's integer type.
+The [route example](../README.md#one-line-changes-the-result) shows why the first line matters. Preserve the original inclusive line numbers when displaying a finding. The backend handles D's offset conversion. For a GitHub-only project, compare D with writing a small formatter directly.
 
-If "without Python" becomes required, A moves to the conflict group. If A only has an optional Python wrapper around independent C++ code, do not penalize the C++ entry point. If the relevant helper is inaccessible, show the uncertainty.
+### Project coverage
 
-## API and state handling
+| Status | When it applies | Example |
+| --- | --- | --- |
+| `full` | The selected implementation covers the behavior under stated assumptions. | B covers R1. B and D support R3 on the inspected paths. |
+| `partial` | A known part still needs adaptation. | R2 needs the range adapter between B and D. |
+| `missing` | The inspected options leave a specific task uncovered. | R4 needs a React citation component. |
+| `unknown` | Incomplete evidence prevents a decision. | A's parser is inaccessible. |
+
+A gap in the inspected options does not establish that no solution exists elsewhere. Keep unknowns separate from confirmed gaps. Avoid claiming the whole project is covered when individual components still need to be connected.
+
+### Plan fields
+
+Use `weights`, `ranking` and `choices` to explain selection. Show `coverage` per requirement and ordered `steps` with target path, action, related requirement IDs, evidence IDs and instructions. For custom work, cite the user's requirement. Close with the `alternative`, `open_questions` and `review` cases. Mark expected outcomes as proposals. Never present them as executed tests.
+
+## API and handoff
 
 | Endpoint | UI behavior |
 | --- | --- |
-| `POST /jobs` | Send `query` and optional `required` and `preferred` lists. Save the returned `job_id`. |
-| `GET /jobs/{id}` | Restore `status`, `stage` and any `error` on refresh or when the event stream disconnects. |
-| `GET /jobs/{id}/events` | Read `status`, `stage` and `message` via EventSource. Show `discover`, `inspect`, `analyze` and `report` in user-friendly language. |
-| `GET /jobs/{id}/report` | Render `requirements`, `candidates` and `limitations`. Apply the ranking rules to the findings. |
+| `POST /jobs` | Send the query, constraints, preferences and optional project context. Save the returned `job_id`. |
+| `GET /jobs/{id}` | Restore `status`, `stage` and any `error` on refresh or after a disconnect. |
+| `GET /jobs/{id}/events` | Use EventSource for `status`, `stage` and `message`. Handle repeat visits to `discover`, `inspect`, `analyze` and `report`. |
+| `GET /jobs/{id}/report` | Read `requirements`, `candidates`, `sources`, `discoveries`, `interfaces`, `coverage` and `limitations`. Derive the plan locally. |
 
-For each source, use the candidate's `repository` and `commit` with the source's `path`, `start_line` and `end_line` to link to `https://github.com/{repository}/blob/{commit}/{path}#L{start_line}-L{end_line}`. Show `symbol` as the label. When `entry` is null or a source is missing, explain the gap and omit the unavailable link.
+Join each source ID to its candidate for the repository and commit. Use the backend's validated `permalink` for real sources. Show the bundled lines for illustrative data. Never fabricate links for an unresolved source.
 
-## Handoff
-
-Use React, TypeScript, Tailwind CSS and EventSource. Develop with the [illustrative report](../1_backend/README.md#example-report) and clearly marked sample data. Review the three candidates, an unresolved helper and a tie with Person 1. Check that changing a preference affects the recommendation without changing any source evidence. Work on `feat/frontend-...` branches and coordinate contract changes in a pull request.
+Use React, TypeScript, Tailwind CSS and EventSource. Work on `feat/frontend-...` branches and coordinate contract changes in a pull request. With Person 1, review a tie, a decorator weight of zero, a missing helper and a priority change. Check that reranking leaves the cited lines unchanged.
