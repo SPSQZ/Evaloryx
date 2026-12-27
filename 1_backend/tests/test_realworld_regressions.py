@@ -1,0 +1,54 @@
+from app.analysis.python_ast import PythonAnalyzer
+from app.core.models import JobRequest
+from app.services.analyzer import RepositoryAnalyzer, RepositorySnapshot, _score_tree_path
+from app.services.requirements import build_requirements
+import pytest
+
+
+def test_relative_imports_not_counted_as_external_dependencies():
+    py = PythonAnalyzer()
+    fa = py.analyze_file(
+        "httpx/_client.py",
+        "from ._models import Request\nfrom . import _auth\nimport ssl\n\ndef send(req):\n    return req\n",
+    )
+    assert fa.imports == ["ssl"]
+
+
+def test_production_paths_outrank_tests_and_docs():
+    prod = _score_tree_path("httpx/_client.py", ["client"], "httpx")
+    test_f = _score_tree_path("tests/client/test_auth.py", ["client"], "httpx")
+    docs_f = _score_tree_path("docs/conf.py", ["client"], "httpx")
+    assert prod < test_f
+    assert prod < docs_f
+
+
+@pytest.mark.asyncio
+async def test_scope_all_candidate_evaluates_scoped_requirements():
+    analyzer = RepositoryAnalyzer()
+    req = JobRequest(
+        query="Check local serializer",
+        required=[
+            "Process supplied text locally.",
+            "Locate regular and async Python function definitions.",
+        ],
+        preferred=["Prefer the Python standard library."],
+        local_only=True,
+    )
+    requirements = build_requirements(req)
+    snap = RepositorySnapshot(
+        candidate_id="C1",
+        repository="owner/pure-stdlib",
+        commit="0123456789abcdef",
+        scope="all",
+        files={
+            "src/pure_stdlib/core.py": "import json\n\ndef parse(text: str):\n    return json.loads(text)\n",
+        },
+    )
+    report, _ = await analyzer.analyze_snapshots(
+        request=req, requirements=requirements, snapshots=[snap]
+    )
+    by_req = {f.requirement_id: f for f in report.candidates[0].findings}
+    assert set(by_req.keys()) == {"R1", "R2", "P1"}
+    assert by_req["R1"].verdict == "supported"
+    assert by_req["R2"].verdict == "unknown"
+    assert by_req["P1"].verdict == "supported"
