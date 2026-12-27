@@ -108,6 +108,64 @@ The frontend uses one evolving **Flow & Plan** strip across input, live streamin
 - **Live SSE:** Include optional `scope` in `/events` payloads so the matching card highlights live and missing roles can appear when Adaptive Search loops back to `discover`.
 - **Output:** The frontend maps `requirements[].scope`, `candidates[].scope` and `interfaces[]` onto the flow cards and lets users edit target paths or swap eligible candidates locally. Changing a node's required behavior, interface or pinned repo triggers a fresh `POST /jobs`. If the backend suggests target paths, return them explicitly as proposed paths—never mix them into existing repository files.
 
+## Setup and run locally
+
+```bash
+cd 1_backend
+python -m venv .venv
+# Windows PowerShell:
+.venv\Scripts\Activate.ps1
+# macOS/Linux:
+# source .venv/bin/activate
+pip install -r requirements.txt
+cp .env.example .env  # Windows: copy .env.example .env
+uvicorn app.main:app --reload --port 8000
+```
+
+Or use the helper scripts:
+- **Windows:** `.\run_backend.ps1`
+- **macOS/Linux:** `./run_backend.sh`
+
+Open `http://localhost:8000/docs`, `http://localhost:8000/health`, and `http://localhost:8000/ready`.
+
+### Environment variables
+
+| Variable | Purpose |
+| --- | --- |
+| `GITHUB_TOKEN` | Optional read-only GitHub token for higher rate limits, `/search/code`, and private repositories. |
+| `LLM_PROVIDER` | `auto` (default), `gemini`, `openai`, or `none`. Deterministic analysis works even with `none`. |
+| `GEMINI_API_KEY` / `OPENAI_API_KEY` / `LLM_API_KEY` | Optional AI provider key (never commit `.env`). |
+| `LLM_MODEL` / `LLM_BASE_URL` | Optional model override or OpenAI-compatible base URL. |
+| `DATABASE_PATH` | SQLite path (default `data/evaloryx.db`) for jobs, SSE event replay, and the Knowledge Index. |
+| `ALLOWED_GITHUB_HOSTS` | SSRF allowlist (default `api.github.com,github.com,raw.githubusercontent.com`). |
+
+## Architecture and modules
+
+- `app/core/models.py`: Pydantic v2 contracts (`JobRequest`, `EvidenceReport`, `SourceRecord`, `Candidate`, `Discovery`, `InterfaceConnection`, and additive 7-feature sections).
+- `app/core/security.py`: SSRF host allowlisting, path-traversal guards, commit SHA validation, secret redaction, and `<UNTRUSTED_REPO_DATA>` prompt isolation.
+- `app/core/storage.py` & `app/core/jobs.py`: SQLite persistence for jobs/events (supporting SSE `Last-Event-ID` reconnects) and revision-aware Knowledge Index with helper-dependency invalidation.
+- `app/services/github.py`: Read-only GitHub REST client with bounded concurrency, retries/rate-limit handling, and validated pinned permalinks.
+- `app/analysis/python_ast.py`, `app/analysis/spans.py`, `app/analysis/call_graph.py`, `app/analysis/treesitter_analyzer.py`, `app/analysis/manifest.py`: Python AST (sync/async, decorator-inclusive ranges, network/exec sinks), cross-file call tracing, Tree-sitter multi-language parsing (`TS/TSX/JS/JSX/Java/Go`), and manifest/license parsing.
+- `app/citations.py`: 1-based inclusive `[first, last]` to 0-based half-open `[first - 1, last)` adapter and validated permalink builder.
+- `app/services/features.py` & `app/services/analyzer.py`: All 7 feature analyzers, adaptive search orchestration, and `EvidenceValidator`.
+- `app/services/llm.py`: Grounded Gemini/OpenAI reasoning engine enforcing `local_only` and source-ID validation.
+- `app/demo/citation_case_study.py` & `app/demo/live_demo.py`: Reproducible demo over the illustrative A–E fixture (`POST /demo/citation-case-study`) and live GitHub repositories (`python -m app.demo.live_demo --live pallets/click`).
+
+### Tests and OpenAPI export
+
+```bash
+cd 1_backend
+pytest -q
+```
+
+Person 2 can also read the frozen schema at `1_backend/openapi.json` or hit `GET /examples/source-citations` for the shared illustrative contract.
+
+### Troubleshooting
+
+- **GitHub 403 / 429 rate limit**: Set a read-only `GITHUB_TOKEN` in `1_backend/.env` or supply explicit `repositories` in `POST /jobs`.
+- **`/search/code` unavailable without auth**: Unauthenticated GitHub requests automatically fall back to tree-ranked file discovery and report the limitation in `coverage` / `limitations`.
+- **No LLM key**: The backend runs deterministically, cites verified source lines, and honestly marks semantic requirements `unknown` rather than fabricating support.
+
 ## Handoff
 
 Use Python, FastAPI, Pydantic, PydanticAI, the GitHub API and language parsers. Work on `feat/backend-...` branches and coordinate contract changes in a pull request. Review both complete and incomplete evidence with Person 2, including a missing helper and a changed revision.
