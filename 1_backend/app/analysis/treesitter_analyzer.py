@@ -161,7 +161,7 @@ class TreeSitterAnalyzer:
         stack = [root]
         while stack:
             node = stack.pop()
-            if "import" in node.type or (
+            if node.type in {"import_statement", "import_declaration"} or (
                 node.type in {"lexical_declaration", "variable_declaration"}
                 and "require(" in self._node_text(node, raw_bytes)
             ):

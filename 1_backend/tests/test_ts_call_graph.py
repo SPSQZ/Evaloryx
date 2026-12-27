@@ -7,6 +7,21 @@ from app.services.analyzer import RepositoryAnalyzer, RepositorySnapshot
 from app.services.requirements import build_requirements
 
 
+def test_ts_multiline_import_type_does_not_leak_specifiers():
+    ts = TreeSitterAnalyzer()
+    fa = ts.analyze_file(
+        "source/utils/body.ts",
+        (
+            "import type {\n"
+            "  KyRequest,\n"
+            "  KyResponse,\n"
+            "} from '../types/ky.js';\n\n"
+            "export function readBody(req: KyRequest): void {}\n"
+        ),
+    )
+    assert fa.imports == ["../types/ky.js"]
+
+
 def test_ts_cross_file_import_resolution_and_network_sink_trace():
     ts = TreeSitterAnalyzer()
     files = {
