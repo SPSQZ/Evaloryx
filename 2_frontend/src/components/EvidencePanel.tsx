@@ -1,4 +1,5 @@
 import { ExternalLink } from "lucide-react";
+import { useMemo } from "react";
 import { indexCandidates, indexSources, isSafeHttpUrl } from "../planner";
 import type { EvidenceReport } from "../types";
 import { SourceChipList } from "./SourceChip";
@@ -15,8 +16,8 @@ export function EvidencePanel({
   activeSourceId,
   onSelectSource,
 }: EvidencePanelProps) {
-  const sourcesById = indexSources(report);
-  const candidatesById = indexCandidates(report);
+  const sourcesById = useMemo(() => indexSources(report), [report]);
+  const candidatesById = useMemo(() => indexCandidates(report), [report]);
   const activeSource = activeSourceId ? sourcesById.get(activeSourceId) ?? null : null;
   const activeCandidate = activeSource ? candidatesById.get(activeSource.candidate_id) ?? null : null;
   const safePermalink = activeSource && isSafeHttpUrl(activeSource.permalink) ? activeSource.permalink : null;

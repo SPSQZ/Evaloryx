@@ -94,3 +94,32 @@ async def test_trigger_blink_not_misclassified_as_link_and_target_path_wins():
     assert cand.entry.symbol == "renderCanvas"
     assert "Python stdlib" not in report.build_vs_reuse[0].custom_alternative
     assert "decorator-inclusive" not in report.review_cases[0]
+
+
+@pytest.mark.asyncio
+async def test_invalid_explicit_repositories_do_not_trigger_global_search():
+    import httpx
+    from app.services.github import GitHubClient
+
+    called_search = False
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal called_search
+        if request.url.path == "/search/repositories":
+            called_search = True
+        return httpx.Response(200, json={"items": []})
+
+    analyzer = RepositoryAnalyzer(github=GitHubClient(token="", transport=httpx.MockTransport(handler)))
+
+    async def progress(status: str, stage: str, message: str, scope: str | None = None) -> None:
+        pass
+
+    req = JobRequest(
+        query="Inspect internal service",
+        repositories=["http://127.0.0.1:8000/a/b", "https://evil.example.com/x/y", "not-a-repo"],
+        local_only=True,
+    )
+    report = await analyzer.run(req, progress)
+    assert called_search is False
+    assert report.candidates == []
+    assert any("Rejected invalid or disallowed repository identifier" in lim for lim in report.limitations)

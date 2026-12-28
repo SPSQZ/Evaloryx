@@ -15,13 +15,18 @@ export function PlanView({
   activeSourceId,
   onSelectSource,
 }: PlanViewProps) {
-  const alternatives = (report.build_vs_reuse ?? [])
-    .map((o) => o.custom_alternative)
-    .filter(Boolean);
+  const alternatives = [
+    ...new Set((report.build_vs_reuse ?? []).map((o) => o.custom_alternative).filter(Boolean)),
+  ];
+  const unresolvedSet = new Set(report.coverage.unresolved);
   const questions = [
-    ...report.coverage.unresolved.map((u) => `Unresolved: ${u}`),
-    ...report.limitations,
-    ...(report.open_questions ?? []),
+    ...new Set([
+      ...report.coverage.unresolved.map((u) => `Unresolved: ${u}`),
+      ...report.limitations,
+      ...(report.open_questions ?? []).filter(
+        (q) => !unresolvedSet.has(q.replace(/^Unresolved call:\s*/, ""))
+      ),
+    ]),
   ];
   const reviewCases = report.review_cases ?? [];
 

@@ -99,6 +99,10 @@ def _score_tree_path(path: str, terms: list[str], repo_name: str = "") -> tuple[
     return -score, path
 
 
+_SHARED_PY = PythonAnalyzer()
+_SHARED_TS = TreeSitterAnalyzer()
+
+
 class RepositoryAnalyzer:
     """Coordinates read-only GitHub discovery, code intelligence, 7 feature analyzers, and evidence validation."""
 
@@ -111,27 +115,62 @@ class RepositoryAnalyzer:
         self.github = github or GitHubClient()
         self.llm = llm or ConfigurableLLMClient()
         self.storage = storage
-        self.py = PythonAnalyzer()
-        self.ts = TreeSitterAnalyzer()
+        self.py = _SHARED_PY
+        self.ts = _SHARED_TS
 
-    def _explicit_repos(self, request: JobRequest) -> list[str]:
+    def _parse_explicit_repos(self, request: JobRequest) -> tuple[list[str], list[str], bool]:
         import re
 
-        values = list(request.repositories)
+        values = [v.strip() for v in request.repositories if v.strip()]
         for slot in request.slots:
-            if slot.repository:
-                values.append(slot.repository)
+            if slot.repository and slot.repository.strip():
+                values.append(slot.repository.strip())
+        explicit_supplied = len(values) > 0
         values += re.findall(r"https?://github\.com/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+", request.query)
-        return list(dict.fromkeys(x for x in (self.github.normalize_repo(v) for v in values) if x))
+
+        valid: list[str] = []
+        rejected: list[str] = []
+        for raw in values:
+            norm = self.github.normalize_repo(raw)
+            if norm:
+                if norm not in valid:
+                    valid.append(norm)
+            else:
+                if raw not in rejected:
+                    rejected.append(raw)
+        return valid, rejected, explicit_supplied
+
+    def _explicit_repos(self, request: JobRequest) -> list[str]:
+        valid, _, _ = self._parse_explicit_repos(request)
+        return valid
 
     async def run(self, request: JobRequest, progress: ProgressCallback) -> EvidenceReport:
+        try:
+            return await self._run_impl(request, progress)
+        finally:
+            await self.github.aclose()
+
+    async def _run_impl(self, request: JobRequest, progress: ProgressCallback) -> EvidenceReport:
         t0 = time.monotonic()
         await progress("active", "discover", "Interpreting requirements and preparing GitHub discovery", "all")
         requirements, search_queries = await build_requirements_and_queries(request, self.llm)
         max_repos = min(request.max_repositories or settings.max_repositories, settings.max_repositories)
-        repos = self._explicit_repos(request)
-        limitations: list[str] = []
+        repos, rejected_repos, explicit_supplied = self._parse_explicit_repos(request)
+        limitations: list[str] = [
+            f"Rejected invalid or disallowed repository identifier: {redact_secrets(r)}."
+            for r in rejected_repos
+        ]
         search_requests_used = 0
+
+        if not repos and explicit_supplied:
+            return self._empty_report(
+                request,
+                requirements,
+                search_queries,
+                "All supplied repository URLs or identifiers were invalid or blocked by security rules.",
+                limitations,
+                t0,
+            )
 
         if not repos:
             query_str = " ".join(search_queries[:2]) or "language:python"
@@ -212,6 +251,10 @@ class RepositoryAnalyzer:
                     if p.lower().rsplit("/", 1)[-1] in DOC_NAMES
                     or any(p.lower().endswith(ext) for ext in CODE_EXTS)
                 ]
+                if not any(any(p.lower().endswith(ext) for ext in CODE_EXTS) for p in candidate_paths):
+                    limitations.append(
+                        f"{full_name}: no supported code files ({', '.join(CODE_EXTS)}) were found in repository tree."
+                    )
                 candidate_paths.sort(key=lambda p: _score_tree_path(p, terms, repo_short))
 
                 ordered_paths = list(dict.fromkeys([*code_search_paths, *candidate_paths]))
@@ -731,6 +774,8 @@ class RepositoryAnalyzer:
             if sym.kind in {"ClassDef", "class_declaration", "interface_declaration", "type_declaration"}:
                 continue
             code = snap.files.get(path, "")
+            code_lines = code.splitlines()
+            sym_code = "\n".join(code_lines[max(0, sym.start_line - 1) : sym.end_line])
             path_lower = path.lower()
             basename = path_lower.rsplit("/", 1)[-1]
             tokens = RepositoryAnalyzer._symbol_tokens(sym.name)
@@ -746,18 +791,19 @@ class RepositoryAnalyzer:
                 elif any(path_lower.startswith(f"{t}/") for t in norm_targets):
                     s += 35
 
-            if "github.com" in code and ("quote" in code or "blob" in code):
+            if "github.com" in sym_code and ("quote" in sym_code or "blob" in sym_code or "#l" in sym_code.lower()):
                 s += 50
                 inferred_scope = "link"
-            if "ast.walk" in code or "FunctionDef" in code or "AsyncFunctionDef" in code:
+            if "ast.walk" in sym_code or "FunctionDef" in sym_code or "AsyncFunctionDef" in sym_code:
                 s += 50
                 inferred_scope = "extract"
             # Word-boundary token matching prevents false hits like "triggerBlink" matching "link"
-            if tokens & {"scan", "extract", "spans", "definitions"}:
+            # or "extract_zipped_paths" matching an AST extractor
+            if (tokens & {"scan", "extract", "spans", "definitions"}) and ("ast" in code or "FunctionDef" in code):
                 s += 25
                 if inferred_scope == "all":
                     inferred_scope = "extract"
-            if tokens & {"permalink", "link"}:
+            if (tokens & {"permalink", "link"}) and ("github" in code.lower() or "blob" in code.lower()):
                 s += 25
                 if inferred_scope == "all":
                     inferred_scope = "link"

@@ -44,6 +44,11 @@ class JobRequest(BaseModel):
         description="Optional Unified Flow & Plan slots from Person 2's frontend.",
     )
     max_repositories: int | None = Field(default=None, ge=1, le=10)
+    idempotency_key: str | None = Field(
+        default=None,
+        max_length=128,
+        description="Optional deduplication key to reuse an existing active/recent job.",
+    )
 
 
 class Requirement(BaseModel):

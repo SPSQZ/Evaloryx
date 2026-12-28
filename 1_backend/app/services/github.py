@@ -68,8 +68,38 @@ class GitHubClient:
             self.headers["Authorization"] = f"Bearer {self.token}"
         self._transport = transport
         self._semaphore = asyncio.Semaphore(settings.github_concurrency)
+        self._api_client: httpx.AsyncClient | None = None
+        self._raw_client: httpx.AsyncClient | None = None
         self.request_count = 0
         self.rate_limit_remaining: int | None = None
+
+    def _get_api_client(self) -> httpx.AsyncClient:
+        if self._api_client is None or self._api_client.is_closed:
+            self._api_client = httpx.AsyncClient(
+                timeout=settings.http_timeout_seconds,
+                headers=self.headers,
+                transport=self._transport,
+                follow_redirects=False,
+                limits=httpx.Limits(max_keepalive_connections=10, max_connections=16),
+            )
+        return self._api_client
+
+    def _get_raw_client(self) -> httpx.AsyncClient:
+        if self._raw_client is None or self._raw_client.is_closed:
+            self._raw_client = httpx.AsyncClient(
+                timeout=settings.http_timeout_seconds,
+                headers={"User-Agent": self.headers["User-Agent"]},
+                transport=self._transport,
+                follow_redirects=False,
+                limits=httpx.Limits(max_keepalive_connections=10, max_connections=16),
+            )
+        return self._raw_client
+
+    async def aclose(self) -> None:
+        if self._api_client is not None and not self._api_client.is_closed:
+            await self._api_client.aclose()
+        if self._raw_client is not None and not self._raw_client.is_closed:
+            await self._raw_client.aclose()
 
     @staticmethod
     def normalize_repo(value: str) -> str | None:
@@ -80,59 +110,54 @@ class GitHubClient:
         validate_outbound_github_url(url)
 
         last_exc: Exception | None = None
+        client = self._get_api_client()
         async with self._semaphore:
-            async with httpx.AsyncClient(
-                timeout=settings.http_timeout_seconds,
-                headers=self.headers,
-                transport=self._transport,
-                follow_redirects=False,
-            ) as client:
-                for attempt in range(3):
-                    self.request_count += 1
-                    try:
-                        response = await client.get(url, params=params)
-                    except httpx.HTTPError as exc:
-                        last_exc = exc
-                        await asyncio.sleep(0.25 * (attempt + 1))
-                        continue
+            for attempt in range(3):
+                self.request_count += 1
+                try:
+                    response = await client.get(url, params=params)
+                except httpx.HTTPError as exc:
+                    last_exc = exc
+                    await asyncio.sleep(0.25 * (attempt + 1))
+                    continue
 
-                    remaining = response.headers.get("X-RateLimit-Remaining")
-                    if remaining is not None and remaining.isdigit():
-                        self.rate_limit_remaining = int(remaining)
+                remaining = response.headers.get("X-RateLimit-Remaining")
+                if remaining is not None and remaining.isdigit():
+                    self.rate_limit_remaining = int(remaining)
 
-                    if response.status_code == 200:
-                        return response.json()
+                if response.status_code == 200:
+                    return response.json()
 
-                    if response.status_code in {403, 429}:
-                        is_rate_limit = (
-                            response.status_code == 429
-                            or self.rate_limit_remaining == 0
-                            or "rate limit" in response.text.lower()
-                        )
-                        if is_rate_limit:
-                            retry_after = response.headers.get("Retry-After")
-                            wait = min(float(retry_after), 2.0) if retry_after and retry_after.isdigit() else 0.4 * (attempt + 1)
-                            if attempt < 2:
-                                await asyncio.sleep(wait)
-                                continue
-                            raise GitHubRateLimitError("GitHub API rate limit exceeded.")
-                        if response.status_code == 403 and path == "/search/code":
-                            raise GitHubCodeSearchUnavailable("GitHub code search requires higher permissions or token.")
-                        raise GitHubAuthError("GitHub access denied (403); check repository permissions or token.")
+                if response.status_code in {403, 429}:
+                    is_rate_limit = (
+                        response.status_code == 429
+                        or self.rate_limit_remaining == 0
+                        or "rate limit" in response.text.lower()
+                    )
+                    if is_rate_limit:
+                        retry_after = response.headers.get("Retry-After")
+                        wait = min(float(retry_after), 2.0) if retry_after and retry_after.isdigit() else 0.4 * (attempt + 1)
+                        if attempt < 2:
+                            await asyncio.sleep(wait)
+                            continue
+                        raise GitHubRateLimitError("GitHub API rate limit exceeded.")
+                    if response.status_code == 403 and path == "/search/code":
+                        raise GitHubCodeSearchUnavailable("GitHub code search requires higher permissions or token.")
+                    raise GitHubAuthError("GitHub access denied (403); check repository permissions or token.")
 
-                    if response.status_code == 401:
-                        if path == "/search/code":
-                            raise GitHubCodeSearchUnavailable("GitHub code search requires authentication.")
-                        raise GitHubAuthError("GitHub authentication failed (401).")
+                if response.status_code == 401:
+                    if path == "/search/code":
+                        raise GitHubCodeSearchUnavailable("GitHub code search requires authentication.")
+                    raise GitHubAuthError("GitHub authentication failed (401).")
 
-                    if response.status_code == 404:
-                        raise GitHubNotFoundError(f"GitHub resource not found: {path}")
+                if response.status_code == 404:
+                    raise GitHubNotFoundError(f"GitHub resource not found: {path}")
 
-                    if response.status_code in {500, 502, 503, 504} and attempt < 2:
-                        await asyncio.sleep(0.3 * (attempt + 1))
-                        continue
+                if response.status_code in {500, 502, 503, 504} and attempt < 2:
+                    await asyncio.sleep(0.3 * (attempt + 1))
+                    continue
 
-                    raise GitHubError(f"GitHub API error {response.status_code} for {path}")
+                raise GitHubError(f"GitHub API error {response.status_code} for {path}")
 
         raise GitHubError(redact_secrets(f"GitHub request failed for {path}: {last_exc}"))
 
@@ -192,31 +217,26 @@ class GitHubClient:
         if prefer_raw and is_valid_commit_sha(ref):
             raw_url = f"https://raw.githubusercontent.com/{normalized}/{ref}/{quote(safe_path, safe='/')}"
             validate_outbound_github_url(raw_url)
+            raw_client = self._get_raw_client()
             async with self._semaphore:
-                async with httpx.AsyncClient(
-                    timeout=settings.http_timeout_seconds,
-                    headers={"User-Agent": self.headers["User-Agent"]},
-                    transport=self._transport,
-                    follow_redirects=False,
-                ) as client:
-                    try:
-                        self.request_count += 1
-                        resp = await client.get(raw_url)
-                        if resp.status_code == 200:
-                            raw = resp.content
-                            if len(raw) > settings.max_file_bytes:
-                                raise GitHubError(f"File {safe_path} exceeds size limit ({len(raw)} bytes).")
-                            if b"\x00" in raw[:4096]:
-                                return FetchedFile(path=safe_path, content="", size_bytes=len(raw), is_binary=True)
-                            try:
-                                text = raw.decode("utf-8")
-                            except UnicodeDecodeError:
-                                text = raw.decode("utf-8", errors="replace")
-                            return FetchedFile(path=safe_path, content=text, size_bytes=len(raw), is_binary=False)
-                    except GitHubError:
-                        raise
-                    except httpx.HTTPError:
-                        pass
+                try:
+                    self.request_count += 1
+                    resp = await raw_client.get(raw_url)
+                    if resp.status_code == 200:
+                        raw = resp.content
+                        if len(raw) > settings.max_file_bytes:
+                            raise GitHubError(f"File {safe_path} exceeds size limit ({len(raw)} bytes).")
+                        if b"\x00" in raw[:4096]:
+                            return FetchedFile(path=safe_path, content="", size_bytes=len(raw), is_binary=True)
+                        try:
+                            text = raw.decode("utf-8")
+                        except UnicodeDecodeError:
+                            text = raw.decode("utf-8", errors="replace")
+                        return FetchedFile(path=safe_path, content=text, size_bytes=len(raw), is_binary=False)
+                except GitHubError:
+                    raise
+                except httpx.HTTPError:
+                    pass
 
         data = await self._get(
             f"/repos/{normalized}/contents/{quote(safe_path, safe='/')}",

@@ -85,7 +85,7 @@ class SQLiteStorage(StorageBackend):
         self._lock = threading.Lock()
         if db_path != ":memory:":
             Path(db_path).parent.mkdir(parents=True, exist_ok=True)
-        self._conn = sqlite3.connect(db_path, check_same_thread=False)
+        self._conn = sqlite3.connect(db_path, check_same_thread=False, timeout=30.0)
         self._conn.row_factory = sqlite3.Row
         self._init_schema()
 
@@ -94,6 +94,7 @@ class SQLiteStorage(StorageBackend):
             self._conn.executescript(
                 """
                 PRAGMA journal_mode=WAL;
+                PRAGMA busy_timeout=5000;
                 CREATE TABLE IF NOT EXISTS jobs (
                     id TEXT PRIMARY KEY,
                     request_json TEXT NOT NULL,

@@ -2,17 +2,20 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 from pathlib import Path
 
 from fastapi import APIRouter, BackgroundTasks, Header, HTTPException, Query
 from fastapi.responses import StreamingResponse
 
+from app.core.config import settings
 from app.core.jobs import Job, store
 from app.core.models import JobRequest
 from app.core.security import redact_secrets
 from app.demo.citation_case_study import run_citation_case_study
 from app.services.analyzer import RepositoryAnalyzer
 
+logger = logging.getLogger("evaloryx.api")
 router = APIRouter()
 
 
@@ -23,19 +26,34 @@ async def execute_job(job: Job) -> None:
         await store.publish(job, status, stage, message, scope)
 
     try:
+        logger.info("job_started job_id=%s local_only=%s", job.id, job.request.local_only)
         await progress("active", "discover", "Job accepted; preparing repository discovery", "all")
         report = await analyzer.run(job.request, progress)
         job.report = report.model_dump(by_alias=True)
         await progress("complete", "report", "Evidence report is ready", "all")
+        logger.info(
+            "job_completed job_id=%s candidates=%d duration_ms=%s",
+            job.id,
+            len(report.candidates),
+            report.metrics.duration_ms if report.metrics else None,
+        )
     except Exception as exc:
         job.error = redact_secrets(f"{type(exc).__name__}: {str(exc)[:300]}")
+        logger.warning("job_failed job_id=%s error=%s", job.id, job.error)
         await progress("failed", job.stage or "report", "The analysis job failed", "all")
 
 
 @router.post("/jobs", status_code=202)
 async def create_job(payload: JobRequest, background_tasks: BackgroundTasks):
+    if store.active_count() >= settings.max_active_jobs and not payload.idempotency_key:
+        raise HTTPException(
+            status_code=429,
+            detail="Too many active analysis jobs; retry shortly.",
+            headers={"Retry-After": "5"},
+        )
     job = store.create(payload)
-    background_tasks.add_task(execute_job, job)
+    if job.status == "queued" and not job.events:
+        background_tasks.add_task(execute_job, job)
     return {"job_id": job.id}
 
 

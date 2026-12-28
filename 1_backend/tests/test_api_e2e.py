@@ -146,3 +146,36 @@ def test_job_report_409_and_500_status_codes(tmp_path, monkeypatch):
     assert client.get(f"/jobs/{running.id}/report").status_code == 409
     assert client.get(f"/jobs/{failed.id}/report").status_code == 500
     assert client.get("/jobs/does-not-exist").status_code == 404
+
+
+def test_idempotency_key_and_restart_persistence_and_active_limit(tmp_path, monkeypatch):
+    from app.core.config import settings
+    from app.core.models import JobRequest
+
+    db_path = str(tmp_path / "restart.db")
+    store_before = JobStore(storage=SQLiteStorage(db_path))
+    monkeypatch.setattr("app.api.routes.store", store_before)
+
+    client = TestClient(app)
+    r1 = client.post("/jobs", json={"query": "Inspect local parser", "idempotency_key": "same-req-1"})
+    r2 = client.post("/jobs", json={"query": "Inspect local parser", "idempotency_key": "same-req-1"})
+    assert r1.status_code == 202 and r2.status_code == 202
+    assert r1.json()["job_id"] == r2.json()["job_id"]
+
+    # Simulate process restart with fresh JobStore backed by same SQLite file
+    store_after = JobStore(storage=SQLiteStorage(db_path))
+    restored = store_after.get(r1.json()["job_id"])
+    assert restored is not None
+    assert restored.id == r1.json()["job_id"]
+
+    # Verify 429 backpressure when active jobs reach limit
+    old_max = settings.max_active_jobs
+    settings.max_active_jobs = 1
+    try:
+        j = store_after.create(JobRequest(query="Busy job"))
+        j.status = "active"
+        monkeypatch.setattr("app.api.routes.store", store_after)
+        blocked = client.post("/jobs", json={"query": "Another job"})
+        assert blocked.status_code == 429
+    finally:
+        settings.max_active_jobs = old_max

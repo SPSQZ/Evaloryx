@@ -67,6 +67,34 @@ function splitCsv(text: string): string[] {
     .filter(Boolean);
 }
 
+const ACTIVE_JOB_STORAGE_KEY = "evaloryx.activeJob";
+
+function saveActiveJob(apiBase: string, jobId: string | null) {
+  try {
+    if (!jobId) {
+      window.sessionStorage.removeItem(ACTIVE_JOB_STORAGE_KEY);
+    } else {
+      window.sessionStorage.setItem(ACTIVE_JOB_STORAGE_KEY, JSON.stringify({ apiBase, jobId }));
+    }
+  } catch {
+    // Ignore storage quota / privacy mode errors
+  }
+}
+
+function loadSavedActiveJob(): { apiBase: string; jobId: string } | null {
+  try {
+    const raw = window.sessionStorage.getItem(ACTIVE_JOB_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { apiBase?: string; jobId?: string };
+    if (parsed.apiBase && parsed.jobId) {
+      return { apiBase: parsed.apiBase, jobId: parsed.jobId };
+    }
+  } catch {
+    // Ignore malformed storage
+  }
+  return null;
+}
+
 export default function App() {
   const [brief, setBrief] = useState<BriefFormValues>(() => buildInitialBrief());
   const [slots, setSlots] = useState<FlowSlot[]>(() => [createDefaultSlot(SEARCH_EXAMPLES[0])]);
@@ -94,6 +122,7 @@ export default function App() {
   const eventSourceRef = useRef<EventSource | null>(null);
   const pollTimerRef = useRef<number | null>(null);
   const mountedRef = useRef(true);
+  const inFlightRef = useRef(false);
 
   const stopLiveStreams = useCallback(() => {
     eventSourceRef.current?.close();
@@ -195,62 +224,45 @@ export default function App() {
     },
   });
 
-  const handleRunJob = async () => {
-    const payload = buildRequestPayload();
-    setJobVisible(true);
-    if (payload.query.length < 3 || !payload.max_repositories || payload.max_repositories < 1 || payload.max_repositories > 5) {
-      setJobStatus("failed");
-      setJobMeta("Enter a query of at least 3 characters and a repository limit from 1 to 5.");
-      return;
-    }
-
-    stopLiveStreams();
-    setBusy(true);
-    setReport(null);
-    setEvents([]);
-    setJobId(null);
-    setJobStatus("queued");
-    setJobStage("discover");
-    setActiveLiveScope(null);
-    setMode("live");
-    setSlots((prev) =>
-      prev.map((s) => ({ ...s, needsReanalysis: false, liveMessage: "", selectedCandidate: null }))
-    );
-
-    let finished = false;
-    let completing = false;
-    const seenEventIds = new Set<string>();
-    let lastEventNum = 0;
-
-    const finishFail = (err: unknown) => {
-      if (finished) return;
-      finished = true;
+  const attachToJob = useCallback(
+    (apiBase: string, targetJobId: string) => {
       stopLiveStreams();
-      if (!mountedRef.current) return;
-      setMode("blueprint");
-      setJobStatus("failed");
-      setJobMeta(err instanceof Error ? err.message : String(err));
-      setBusy(false);
-    };
+      setJobVisible(true);
+      setJobId(targetJobId);
+      setBusy(true);
+      setMode("live");
+      setJobMeta(`Streaming progress from ${apiBase}`);
 
-    try {
-      const { job_id } = await createJob(brief.apiBase, payload);
-      if (!mountedRef.current) return;
-      setJobId(job_id);
-      setJobMeta(`Streaming progress from ${brief.apiBase}`);
+      let finished = false;
+      let completing = false;
+      const seenEventIds = new Set<string>();
+      let lastEventNum = 0;
+
+      const finishFail = (err: unknown) => {
+        if (finished) return;
+        finished = true;
+        inFlightRef.current = false;
+        stopLiveStreams();
+        if (!mountedRef.current) return;
+        setMode("blueprint");
+        setJobStatus("failed");
+        setJobMeta(err instanceof Error ? err.message : String(err));
+        setBusy(false);
+      };
 
       const completeJob = async () => {
         if (finished || completing) return;
         completing = true;
         try {
-          const finalReport = await getJobReport(brief.apiBase, job_id);
+          const finalReport = await getJobReport(apiBase, targetJobId);
           finished = true;
+          inFlightRef.current = false;
           stopLiveStreams();
           if (!mountedRef.current) return;
           applyReport(finalReport);
           setJobStatus("complete");
           setJobStage("report");
-          setJobMeta(`Completed against ${brief.apiBase}`);
+          setJobMeta(`Completed against ${apiBase}`);
           setBusy(false);
         } catch (err) {
           finishFail(err);
@@ -261,7 +273,7 @@ export default function App() {
       const poll = async () => {
         if (finished || !mountedRef.current) return;
         try {
-          const st = await getJobStatus(brief.apiBase, job_id);
+          const st = await getJobStatus(apiBase, targetJobId);
           if (finished || !mountedRef.current) return;
           pollFailures = 0;
           setJobStatus(st.status);
@@ -279,7 +291,7 @@ export default function App() {
           if (pollFailures >= 3) {
             finishFail(
               new Error(
-                `Connection lost. Job ${job_id} may still be running. ${err instanceof Error ? err.message : String(err)}`
+                `Connection lost. Job ${targetJobId} may still be running. ${err instanceof Error ? err.message : String(err)}`
               )
             );
             return;
@@ -290,7 +302,7 @@ export default function App() {
         }
       };
 
-      const es = new EventSource(buildEventsUrl(brief.apiBase, job_id, lastEventNum));
+      const es = new EventSource(buildEventsUrl(apiBase, targetJobId, lastEventNum));
       eventSourceRef.current = es;
 
       es.onmessage = async (event) => {
@@ -317,7 +329,7 @@ export default function App() {
           if (data.status === "complete") {
             await completeJob();
           } else if (data.status === "failed") {
-            const st = await getJobStatus(brief.apiBase, job_id).catch(() => null);
+            const st = await getJobStatus(apiBase, targetJobId).catch(() => null);
             finishFail(new Error(st?.error || data.message));
           }
         } catch (err) {
@@ -331,14 +343,82 @@ export default function App() {
         }
       };
 
-      pollTimerRef.current = window.setTimeout(poll, 3000);
+      pollTimerRef.current = window.setTimeout(poll, 1500);
+    },
+    [applyReport, stopLiveStreams]
+  );
+
+  useEffect(() => {
+    const saved = loadSavedActiveJob();
+    if (!saved) return;
+    setBrief((prev) => ({ ...prev, apiBase: saved.apiBase }));
+    void (async () => {
+      try {
+        const st = await getJobStatus(saved.apiBase, saved.jobId);
+        if (!mountedRef.current) return;
+        setJobVisible(true);
+        setJobId(saved.jobId);
+        setJobStatus(st.status);
+        if (st.stage) setJobStage(st.stage);
+        if (st.status === "complete") {
+          const finalReport = await getJobReport(saved.apiBase, saved.jobId);
+          if (!mountedRef.current) return;
+          applyReport(finalReport);
+          setJobMeta(`Restored completed job ${saved.jobId}`);
+        } else if (st.status === "failed") {
+          setJobMeta(st.error || "Previous job failed.");
+          saveActiveJob(saved.apiBase, null);
+        } else {
+          attachToJob(saved.apiBase, saved.jobId);
+        }
+      } catch {
+        saveActiveJob(saved.apiBase, null);
+      }
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const handleRunJob = async () => {
+    if (inFlightRef.current || busy) return;
+    const payload = buildRequestPayload();
+    setJobVisible(true);
+    if (payload.query.length < 3 || !payload.max_repositories || payload.max_repositories < 1 || payload.max_repositories > 5) {
+      setJobStatus("failed");
+      setJobMeta("Enter a query of at least 3 characters and a repository limit from 1 to 5.");
+      return;
+    }
+
+    inFlightRef.current = true;
+    stopLiveStreams();
+    setBusy(true);
+    setReport(null);
+    setEvents([]);
+    setJobId(null);
+    setJobStatus("queued");
+    setJobStage("discover");
+    setActiveLiveScope(null);
+    setMode("live");
+    setSlots((prev) =>
+      prev.map((s) => ({ ...s, needsReanalysis: false, liveMessage: "", selectedCandidate: null }))
+    );
+
+    try {
+      const { job_id } = await createJob(brief.apiBase, payload);
+      if (!mountedRef.current) return;
+      saveActiveJob(brief.apiBase, job_id);
+      attachToJob(brief.apiBase, job_id);
     } catch (err) {
-      finishFail(err);
+      inFlightRef.current = false;
+      setMode("blueprint");
+      setJobStatus("failed");
+      setJobMeta(err instanceof Error ? err.message : String(err));
+      setBusy(false);
     }
   };
 
   const handleRunCitationDemo = async () => {
     stopLiveStreams();
+    saveActiveJob(brief.apiBase, null);
     setBusy(true);
     setBackendError(null);
     try {
@@ -354,6 +434,7 @@ export default function App() {
 
   const handleLoadBlueprintJson = async () => {
     stopLiveStreams();
+    saveActiveJob(brief.apiBase, null);
     setBusy(true);
     setBackendError(null);
     try {
@@ -375,6 +456,7 @@ export default function App() {
     const ex = SEARCH_EXAMPLES.find((e) => e.id === exampleId);
     if (!ex || busy) return;
     stopLiveStreams();
+    saveActiveJob(brief.apiBase, null);
     const slot = createDefaultSlot(ex);
     setReport(null);
     setJobVisible(false);
@@ -396,6 +478,7 @@ export default function App() {
 
   const handleReset = () => {
     stopLiveStreams();
+    saveActiveJob(brief.apiBase, null);
     const slot = createDefaultSlot(SEARCH_EXAMPLES[0]);
     setReport(null);
     setJobVisible(false);
@@ -533,6 +616,20 @@ export default function App() {
             events={events}
             metaMessage={jobMeta}
           />
+        )}
+
+        {mode === "live" && !report && (
+          <section
+            aria-label="Loading evidence report"
+            className="panel space-y-3 animate-pulse"
+          >
+            <div className="h-4 w-56 rounded bg-surface-elevated" />
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+              <div className="h-24 rounded-lg bg-surface-elevated" />
+              <div className="h-24 rounded-lg bg-surface-elevated" />
+              <div className="h-24 rounded-lg bg-surface-elevated" />
+            </div>
+          </section>
         )}
 
         {report && plan && (

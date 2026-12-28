@@ -21,6 +21,7 @@ class Settings(BaseSettings):
 
     # Persistence and Knowledge Index
     job_ttl_seconds: int = 3600
+    max_active_jobs: int = 12
     database_path: str = "data/evaloryx.db"
     analysis_version: str = "1.0.0"
 

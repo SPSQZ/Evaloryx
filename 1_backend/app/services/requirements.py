@@ -9,9 +9,12 @@ if TYPE_CHECKING:
     from app.services.llm import ConfigurableLLMClient
 
 _ROLE_PATTERNS: list[tuple[str, tuple[str, ...]]] = [
-    ("view", ("react", "frontend", "ui", "component", "view", "results view", "render", "tsx")),
-    ("extract", ("function", "async", "ast", "parse", "parser", "decorator", "span", "extract", "symbol")),
-    ("link", ("link", "permalink", "citation", "url", "commit", "anchor", "encode", "blob")),
+    ("view", ("react", "frontend", "ui", "component", "results view", "tsx")),
+    (
+        "extract",
+        ("ast", "parse", "parser", "decorator", "decorators", "span", "spans", "function definition", "function definitions", "regular and async"),
+    ),
+    ("link", ("permalink", "citation", "github commit", "anchor", "blob", "link")),
 ]
 
 _GLOBAL_PATTERNS: tuple[str, ...] = (
@@ -45,14 +48,16 @@ _SYNONYM_MAP: dict[str, tuple[str, ...]] = {
 def infer_scope(text: str, project_modules: list[str] | None = None) -> str:
     """Infer a concise role scope ('extract', 'link', 'view', or 'all') from requirement text."""
     lowered = text.lower()
-    if any(tok in lowered for tok in _GLOBAL_PATTERNS):
+    if any(re.search(rf"\b{re.escape(tok)}\b", lowered) for tok in _GLOBAL_PATTERNS):
         return "all"
     for scope, keywords in _ROLE_PATTERNS:
-        if any(kw in lowered for kw in keywords):
+        if any(re.search(rf"\b{re.escape(kw)}\b", lowered) for kw in keywords):
             return scope
     if project_modules:
         for mod in project_modules:
-            if "frontend" in mod.lower() and any(w in lowered for w in ("ui", "page", "button")):
+            if "frontend" in mod.lower() and any(
+                re.search(rf"\b{re.escape(w)}\b", lowered) for w in ("ui", "page", "button")
+            ):
                 return "view"
     return "all"
 

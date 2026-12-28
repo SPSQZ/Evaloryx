@@ -29,10 +29,36 @@ class JobStore:
     def __init__(self, storage: StorageBackend | None = None) -> None:
         self.storage: StorageBackend = storage or SQLiteStorage(settings.database_path)
         self.jobs: dict[str, Job] = {}
+        self._idempotency_map: dict[str, str] = {}
+
+    def evict_expired(self) -> int:
+        """Evict finished jobs older than job_ttl_seconds from in-memory cache (SQLite retains history)."""
+        now = datetime.now(timezone.utc)
+        expired = [
+            jid
+            for jid, j in self.jobs.items()
+            if j.status in {"complete", "failed"}
+            and (now - j.created_at).total_seconds() > settings.job_ttl_seconds
+        ]
+        for jid in expired:
+            self.jobs.pop(jid, None)
+        return len(expired)
+
+    def active_count(self) -> int:
+        return sum(1 for j in self.jobs.values() if j.status in {"queued", "active"})
 
     def create(self, request: JobRequest) -> Job:
+        self.evict_expired()
+        idem_key = getattr(request, "idempotency_key", None)
+        if idem_key and idem_key in self._idempotency_map:
+            existing = self.get(self._idempotency_map[idem_key])
+            if existing and existing.status in {"queued", "active", "complete"}:
+                return existing
+
         job = Job(id=str(uuid4()), request=request)
         self.jobs[job.id] = job
+        if idem_key:
+            self._idempotency_map[idem_key] = job.id
         self.storage.save_job(
             job.id,
             request.model_dump(),
