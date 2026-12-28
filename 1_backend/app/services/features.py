@@ -430,7 +430,8 @@ def analyze_dependencies(ctx: AnalyzedCandidateContext) -> tuple[list[Dependency
         if m.license_name and not license_found:
             license_found = m.license_name
 
-    seen_imports: set[str] = set()
+    seen_py_imports: set[str] = set()
+    seen_ts_imports: set[str] = set()
     prod_py = {
         p: fa
         for p, fa in ctx.python_files.items()
@@ -440,7 +441,7 @@ def analyze_dependencies(ctx: AnalyzedCandidateContext) -> tuple[list[Dependency
         for imp in fa.imports:
             root_pkg = imp.split(".")[0]
             if root_pkg:
-                seen_imports.add(root_pkg)
+                seen_py_imports.add(root_pkg)
 
     prod_ts = {
         p: fa
@@ -457,15 +458,18 @@ def analyze_dependencies(ctx: AnalyzedCandidateContext) -> tuple[list[Dependency
             else:
                 pkg_name = pkg_name.split("/")[0]
             if pkg_name:
-                seen_imports.add(pkg_name)
+                seen_ts_imports.add(pkg_name)
 
+    seen_imports = seen_py_imports | seen_ts_imports
     repo_short = ctx.candidate.repository.rsplit("/", 1)[-1].lower()
     non_stdlib = []
     seen_lower: set[str] = set()
     for pkg in sorted(seen_imports):
         low = pkg.lower()
         seen_lower.add(low)
-        if pkg in STDLIB_MODULES or low in _JS_TS_BUILTINS:
+        is_py_std = pkg in seen_py_imports and pkg in STDLIB_MODULES
+        is_js_builtin = pkg in seen_ts_imports and low in _JS_TS_BUILTINS
+        if is_py_std or is_js_builtin:
             items.append(DependencyItem(name=pkg, kind="stdlib"))
         elif low in req_pkgs:
             items.append(DependencyItem(name=pkg, kind="required", version_spec=req_pkgs[low]))
@@ -689,13 +693,21 @@ def build_reuse_and_architecture(
             if ctx.scope not in eligible_by_scope or ctx.includes_decorators:
                 eligible_by_scope[ctx.scope] = ctx
 
+        lang_label = (ctx.candidate.language or "").strip()
+        if lang_label:
+            alt_text = f"Write a minimal custom {ctx.scope} module directly in {lang_label}."
+        elif ctx.is_ts_js:
+            alt_text = f"Write a minimal custom {ctx.scope} module directly in TypeScript/JavaScript."
+        else:
+            alt_text = f"Write a minimal custom {ctx.scope} module using standard library primitives directly."
+
         bvr.append(
             BuildVsReuseOption(
                 scope=ctx.scope,
                 candidate_id=ctx.candidate.id,
                 recommendation=rec,
                 reuse_changes=changes,
-                custom_alternative=f"Write a minimal custom {ctx.scope} module using Python stdlib / React directly.",
+                custom_alternative=alt_text,
                 dependencies=[d.name for d in ctx.candidate.dependencies if d.kind != "stdlib"],
                 maintenance_notes=["Static evaluation; confirm license compatibility before merging."],
                 sources=src_ids,

@@ -327,6 +327,13 @@ class RepositoryAnalyzer:
             if len(tok) >= 3
         ]
 
+        target_paths = [
+            s.target_path.strip().lstrip("/").replace("\\", "/")
+            for s in request.slots
+            if s.target_path and s.target_path.strip() and s.target_path.strip().upper() != "TBD"
+        ]
+        all_dep_risks = []
+
         for snap in snapshots:
             if progress:
                 await progress("active", "inspect", f"Parsing AST & tracing calls for {snap.repository}", snap.scope)
@@ -367,7 +374,7 @@ class RepositoryAnalyzer:
 
             # Select best primary symbol & infer role scope if set to 'all'
             entry_path, primary_sym, inferred_scope = self._pick_entry_symbol(
-                snap, all_symbols, query_terms
+                snap, all_symbols, query_terms, target_paths=target_paths
             )
             scope = snap.scope if snap.scope != "all" else inferred_scope
             is_ts_entry = bool(entry_path and entry_path in ts_analyses)
@@ -580,7 +587,8 @@ class RepositoryAnalyzer:
                 network_evidence_sources=list(dict.fromkeys(network_sources)),
             )
 
-            analyze_dependencies(ctx)
+            _, dep_risk = analyze_dependencies(ctx)
+            all_dep_risks.append(dep_risk)
             findings, discoveries = evaluate_candidate_findings(ctx, requirements)
 
             # Optional LLM enrichment when not local_only: resolve unknowns and enrich non-contradicted reasons
@@ -633,7 +641,7 @@ class RepositoryAnalyzer:
         interfaces = simulate_interfaces(contexts)
         gaps = build_feature_gaps(requirements, contexts, interfaces)
         perf = build_performance_comparisons(contexts)
-        dep_risks = [analyze_dependencies(c)[1] for c in contexts]
+        dep_risks = all_dep_risks
         bvr, arch_map, proposed_steps = build_reuse_and_architecture(
             request, requirements, contexts, interfaces, gaps
         )
@@ -649,8 +657,15 @@ class RepositoryAnalyzer:
         for u in unresolved[:3]:
             open_questions.append(f"Unresolved call: {u}")
 
+        mentions_decorators = illustrative or any(
+            "decorator" in r.text.lower() for r in requirements
+        )
         review_cases = [
-            "Confirm every cited permalink opens the exact decorator-inclusive line range at the pinned commit.",
+            (
+                "Confirm every cited permalink opens the exact decorator-inclusive line range at the pinned commit."
+                if mentions_decorators
+                else "Confirm every cited permalink opens the exact line range at the pinned commit."
+            ),
             "Confirm preference weight changes recompute scores without altering underlying source citations.",
         ]
 
@@ -691,33 +706,58 @@ class RepositoryAnalyzer:
         return EvidenceValidator.enforce_report_integrity(report), cache_hits
 
     @staticmethod
+    def _symbol_tokens(name: str) -> set[str]:
+        import re
+
+        parts = re.findall(r"[A-Z]+(?=[A-Z][a-z]|\d|$)|[A-Z]?[a-z]+|\d+", name)
+        return {p.lower() for p in parts if p}
+
+    @staticmethod
     def _pick_entry_symbol(
         snap: RepositorySnapshot,
         all_symbols: list[tuple[str, Symbol | MultiLangSymbol]],
         query_terms: list[str] | None = None,
+        target_paths: list[str] | None = None,
     ) -> tuple[str | None, Symbol | MultiLangSymbol | None, str]:
         if not all_symbols:
             return None, None, snap.scope
 
-        terms = set(query_terms or [])
+        terms = {t.lower() for t in (query_terms or []) if len(t) >= 3}
+        norm_targets = [p.lower().rstrip("/") for p in (target_paths or []) if p.strip()]
+        target_basenames = {p.rsplit("/", 1)[-1] for p in norm_targets if "." in p.rsplit("/", 1)[-1]}
+
         scored: list[tuple[int, str, Symbol | MultiLangSymbol, str]] = []
         for path, sym in all_symbols:
             if sym.kind in {"ClassDef", "class_declaration", "interface_declaration", "type_declaration"}:
                 continue
             code = snap.files.get(path, "")
+            path_lower = path.lower()
+            basename = path_lower.rsplit("/", 1)[-1]
+            tokens = RepositoryAnalyzer._symbol_tokens(sym.name)
             s = 0
             inferred_scope = "all"
+
+            # Strong match when user specifies a target file/folder in their Flow & Plan slot
+            if norm_targets:
+                if path_lower in norm_targets:
+                    s += 90
+                elif basename in target_basenames:
+                    s += 45
+                elif any(path_lower.startswith(f"{t}/") for t in norm_targets):
+                    s += 35
+
             if "github.com" in code and ("quote" in code or "blob" in code):
                 s += 50
                 inferred_scope = "link"
             if "ast.walk" in code or "FunctionDef" in code or "AsyncFunctionDef" in code:
                 s += 50
                 inferred_scope = "extract"
-            if "scan" in sym.name or "extract" in sym.name or "spans" in sym.name or "definitions" in sym.name:
+            # Word-boundary token matching prevents false hits like "triggerBlink" matching "link"
+            if tokens & {"scan", "extract", "spans", "definitions"}:
                 s += 25
                 if inferred_scope == "all":
                     inferred_scope = "extract"
-            if "permalink" in sym.name or "link" in sym.name:
+            if tokens & {"permalink", "link"}:
                 s += 25
                 if inferred_scope == "all":
                     inferred_scope = "link"
@@ -725,19 +765,19 @@ class RepositoryAnalyzer:
             # Semantic match against query + synonyms across symbol name, signature, path, docstring, calls
             haystack = " ".join(
                 [
-                    path.lower(),
+                    path_lower,
                     sym.name.lower(),
                     sym.signature.lower(),
                     (getattr(sym, "docstring", "") or "").lower()[:300],
                     " ".join(sym.calls).lower(),
                 ]
             )
-            matches = sum(1 for t in terms if len(t) >= 3 and t in haystack)
+            matches = sum(1 for t in terms if t in haystack)
             s += min(matches * 6, 36)
 
-            if any(seg in path.lower() for seg in ("tests/", "/tests/", "test_", ".test.", ".spec.", "docs/", "/docs/")):
+            if any(seg in path_lower for seg in ("tests/", "/tests/", "test_", ".test.", ".spec.", "docs/", "/docs/")):
                 s -= 70
-            if not path.lower().rsplit("/", 1)[-1].startswith("_"):
+            if not basename.startswith("_"):
                 s += 8
             if sym.is_async:
                 s += 10

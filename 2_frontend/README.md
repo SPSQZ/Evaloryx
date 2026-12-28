@@ -90,4 +90,32 @@ Join each source ID to its candidate for the repository and commit. Use the back
 
 Use explicit status values in ranking: `eligible`, `needs_evidence` (displayed as *Needs evidence*) and `conflict`.
 
+## Setup and run locally
+
+```bash
+cd 2_frontend
+npm install
+npm run dev
+```
+
+Open `http://localhost:5173`. By default the UI talks to `http://127.0.0.1:8000` (override with `VITE_API_BASE_URL` or edit the **Main backend URL** input).
+
+### Scripts
+
+| Command | Purpose |
+| --- | --- |
+| `npm run dev` | Start Vite dev server on port `5173` |
+| `npm run typecheck` | Run strict TypeScript check (`tsc --noEmit`) |
+| `npm run test` | Run Vitest unit tests (`src/planner.test.ts`) |
+| `npm run build` | Typecheck and produce production bundle in `dist/` |
+
+### Structure
+
+- `src/types.ts` — Strict TypeScript types mirroring `1_backend/app/core/models.py` and `openapi.json`
+- `src/api.ts` — Typed REST client (`/ready`, `/jobs`, `/jobs/{id}`, `/jobs/{id}/events`, `/jobs/{id}/report`, `/demo/citation-case-study`, `/examples/source-citations`)
+- `src/planner.ts` — Pure client-side Personalized Scoring, edge resolution, coverage derivation, and slot merging
+- `src/components/` — `BriefForm`, `UnifiedFlow`, `SearchProgress`, `PriorityControls`, `RankingView`, `EvidencePanel`, `IntegrationPanel`, `PlanView`, `BackendDetails`, `HelpTip`, `StatusBadge`, `SourceChip`
+
+## Handoff
+
 Use React, TypeScript, Tailwind CSS and EventSource. Work on `feat/frontend-...` branches and coordinate contract changes in a pull request. With Person 1, review a tie, a decorator weight of zero, a missing helper and a priority change. Check that reranking leaves the cited lines unchanged.

@@ -209,9 +209,15 @@ def generate_search_queries(
     corpus = " ".join([request.query, *(r.text for r in requirements)]).lower()
     queries: list[str] = []
 
+    is_js_ts = any(tok in " ".join([corpus, *request.project.stack]).lower() for tok in ("typescript", "javascript", "vite", "electron", "react", "node"))
     for trigger, expansions in _SYNONYM_MAP.items():
-        if trigger in corpus:
-            for exp in expansions[:3]:
+        if re.search(rf"\b{re.escape(trigger)}\b", corpus):
+            # Avoid injecting Python-only JSON serializer terms into TS/JS searches
+            if trigger in {"json", "serialize"} and is_js_ts:
+                picked = ("parse", "stringify", "JSON")
+            else:
+                picked = expansions[:3]
+            for exp in picked:
                 if exp not in queries:
                     queries.append(exp)
 
@@ -220,6 +226,7 @@ def generate_search_queries(
         "that", "this", "with", "from", "have", "your", "when", "where", "should",
         "could", "would", "want", "find", "show", "each", "keep", "prefer", "avoid",
         "using", "already", "needs", "into", "about", "reusable", "python", "implementation",
+        "inspect", "check", "support",
     }
     keywords = [t for t in tokens if t.lower() not in stop]
     if keywords:

@@ -1,0 +1,49 @@
+@import "tailwindcss";
+
+@theme {
+  --color-canvas: #0b1017;
+  --color-surface: #121a25;
+  --color-surface-elevated: #182231;
+  --color-line: #253247;
+  --color-line-strong: #354764;
+  --color-ink: #e8eef7;
+  --color-muted: #93a4bd;
+  --color-accent: #58a6ff;
+  --color-ok: #36c98e;
+  --color-warn: #f0b44c;
+  --color-bad: #f06565;
+  --color-unknown: #a79bf7;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+}
+
+@layer base {
+  body {
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    background-color: var(--color-canvas);
+    color: var(--color-ink);
+  }
+
+  code, pre {
+    font-family: var(--font-mono);
+  }
+}
+
+.input-control {
+  @apply w-full rounded-lg border border-line bg-canvas px-3 py-2 text-sm text-ink placeholder:text-muted/55 transition-colors focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20 disabled:cursor-not-allowed disabled:opacity-60;
+}
+
+.btn {
+  @apply inline-flex items-center justify-center gap-1.5 rounded-lg border px-3.5 py-2 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50;
+}
+
+.btn-primary {
+  @apply border-accent bg-accent text-[#06101c] hover:brightness-110;
+}
+
+.btn-ghost {
+  @apply border-line bg-transparent text-ink hover:bg-surface-elevated hover:border-line-strong;
+}
+
+.panel {
+  @apply rounded-xl border border-line bg-surface p-4 sm:p-5;
+}
