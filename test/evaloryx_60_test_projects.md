@@ -1,12 +1,17 @@
-# Evaloryx — 50-Project Manual Testing Guide
+# Evaloryx — 60-Project Manual Testing Guide
 
-A copy-paste reference of **50 real public GitHub repositories** (excluding `SPSQZ/*`) covering every language Evaloryx parses (`.py`, `.ts`, `.tsx`, `.js`, `.jsx`, `.go`, `.java`) plus 4 intentional unsupported-language / docs-only edge cases.
+A copy-paste reference of **60 real public GitHub repositories** (excluding `SPSQZ/*`), organized into **6 balanced groups of 10 projects each** so a two-person team can split them cleanly (**3 groups / 30 projects per person**):
+
+| Owner | Assigned Groups | Scope |
+| --- | --- | --- |
+| **Person 1** | Groups **1, 2, 3** (Projects **1–30**) | Python Web/HTTP/Async, Parsing/Validation/Security/CLI, Utilities/Testing/DB |
+| **Person 2** | Groups **4, 5, 6** (Projects **31–60**) | TypeScript/JavaScript, Go & Java, Monorepo Stress / AI SDKs / Unsupported Edge Cases |
 
 > [!NOTE]
 > **Testing without an AI key (`Local analysis only = Checked`):** Deterministic analysis verifies GitHub fetching, AST/Tree-sitter parsing, commit-pinned permalinks, cross-file call tracing, local/network checks, manifests, and dependencies. Broad semantic requirements (e.g., *"retries"*, *"middleware"*, *"JWT expiration"*) are **supposed** to show `unknown` until you add a `GEMINI_API_KEY` or `OPENAI_API_KEY` and uncheck **Local analysis only**.
 
 > [!TIP]
-> **GitHub rate limits:** Without `GITHUB_TOKEN` in `1_backend/.env`, GitHub limits unauthenticated REST calls to **60/hour**. Run **1 repo per test** (`Max repos: 1`) or small batches of 2–3 pairs, and set a read-only `GITHUB_TOKEN` before running all 50 in one sitting.
+> **GitHub rate limits:** Without `GITHUB_TOKEN` in `1_backend/.env`, GitHub limits unauthenticated REST calls to **60/hour**. Run **1 repo per test** (`Max repos: 1`) or small batches of 2–3 pairs, and set a read-only `GITHUB_TOKEN` before running a full batch.
 
 ---
 
@@ -16,7 +21,7 @@ A copy-paste reference of **50 real public GitHub repositories** (excluding `SPS
   - **GitHub repositories:** `owner/repo` from column 2 (one per line)
   - **Query:** Exact prompt to paste
   - **Local analysis only:** Keep **Checked** for deterministic QA (uncheck only when testing with an AI key)
-- **Section 1 · Advanced options** *(defaults shown per group unless overridden)*
+- **Section 1 · Advanced options** *(defaults shown per entry)*
   - **Max repos:** `1` for single-repo tests (set `2`–`3` when pasting a comparison pair)
   - **Required / Preferred / Stack / Target modules:** Listed concisely in each entry
 - **Section 2 · Unified Flow & Plan (Slot #1)**
@@ -38,11 +43,11 @@ Set **Max repos: `2`**, paste both lines into **GitHub repositories**, and reuse
 - `sindresorhus/ky` + `axios/axios` (TypeScript/JS browser HTTP)
 - `expressjs/express` + `fastify/fastify` (Node.js server frameworks)
 - `gin-gonic/gin` + `go-chi/chi` (Go HTTP routers)
-- `google/gson` + `square/okhttp` (Java library inspection)
+- `google/gson` + `FasterXML/jackson-core` (Java JSON libraries)
 
 ---
 
-## Group 1 · Python Web, HTTP & Async (1–10)
+## Group 1 · Python Web, HTTP & Async (1–10) — *Person 1*
 
 | # | Repository | Query | Required / Preferred | Stack & Modules | Slot #1 (`Scope` · `Target Path` · `Status` · `Label`) | Expected Focus |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -59,7 +64,7 @@ Set **Max repos: `2`**, paste both lines into **GitHub repositories**, and reuse
 
 ---
 
-## Group 2 · Python Parsing, Validation, Security & CLI (11–20)
+## Group 2 · Python Parsing, Validation, Security & CLI (11–20) — *Person 1*
 
 | # | Repository | Query | Required / Preferred | Stack & Modules | Slot #1 (`Scope` · `Target Path` · `Status` · `Label`) | Expected Focus |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -76,7 +81,7 @@ Set **Max repos: `2`**, paste both lines into **GitHub repositories**, and reuse
 
 ---
 
-## Group 3 · Python Utilities, Testing, DB & Scraping (21–28)
+## Group 3 · Python Utilities, Testing, DB & Migrations (21–30) — *Person 1*
 
 | # | Repository | Query | Required / Preferred | Stack & Modules | Slot #1 (`Scope` · `Target Path` · `Status` · `Label`) | Expected Focus |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -88,21 +93,21 @@ Set **Max repos: `2`**, paste both lines into **GitHub repositories**, and reuse
 | 26 | `Delgan/loguru` | Inspect structured logging, log rotation, exception formatting, and async-safe sinks. | **Req:** Support structured local file logging.<br>**Pref:** Prefer minimal required dependencies. | `Python` · `1_backend/core/` | `all` · `1_backend/core/logging.py` · `Proposed file` · `Structured logger` | Checks lightweight deps and MIT license. |
 | 27 | `tqdm/tqdm` | Inspect progress bar wrappers, async iteration support, and CLI pipe formatting. | **Req:** Process iterables locally with no network uploads.<br>**Pref:** Prefer Python standard library only. | `Python` · `1_backend/utils/` | `all` · `1_backend/utils/progress.py` · `Proposed file` · `Progress tracker` | Checks stdlib-only + optional extras (`ipywidgets`). |
 | 28 | `scrapy/scrapy` | Inspect crawler request scheduling and middleware; verify whether it satisfies a strict local-only constraint. | **Req:** Process supplied input locally without outbound network requests.<br>**Pref:** Prefer minimal dependencies. | `Python` · `1_backend/scraper/` | `all` · `1_backend/scraper/spider.py` · `Proposed file` · `Web crawler` | Intentional **local-only contradiction / network sink** check. |
+| 29 | `psf/black` | Inspect Python AST/CST formatting logic, line-length wrapping, and local file rewriting safety. | **Req:** Parse and format Python code locally without executing it.<br>**Pref:** Prefer minimal required dependencies. | `Python` · `1_backend/format/` | `extract` · `1_backend/format/formatter.py` · `Proposed file` · `Code formatter` | Tests `extract` role on a real Python formatter (`click`/`pathspec`). |
+| 30 | `sqlalchemy/alembic` | Inspect schema migration revision scripting, autogenerate diffing, and SQLAlchemy integration. | **Req:** Generate migration scripts locally.<br>**Pref:** Prefer clear SQLAlchemy coupling. | `Python, SQL` · `1_backend/db/` | `all` · `1_backend/db/migrations.py` · `Proposed file` · `DB migrations` | Pairs nicely with #22 `sqlalchemy/sqlalchemy`. |
 
 ---
 
-## Group 4 · TypeScript & JavaScript (29–40)
+## Group 4 · TypeScript & JavaScript Libraries (31–40) — *Person 2*
 
 | # | Repository | Query | Required / Preferred | Stack & Modules | Slot #1 (`Scope` · `Target Path` · `Status` · `Label`) | Expected Focus |
 | --- | --- | --- | --- | --- | --- | --- |
-| 29 | `sindresorhus/ky` | Find reusable request cancellation and retry handling for a React dashboard using TypeScript fetch wrappers. | **Req:** Support request cancellation.<br>**Pref:** Prefer configurable retries; Prefer zero runtime dependencies. | `React, TypeScript` · `2_frontend/src/` | `all` · `2_frontend/src/api.ts` · `Proposed file` · `Fetch HTTP client` | Clean TS repo; Tree-sitter parsing; near-zero deps. |
-| 30 | `axios/axios` | Inspect HTTP request interceptors, timeout handling, cancellation (`AbortController`), and error shaping. | **Req:** Support request cancellation and timeouts.<br>**Pref:** Prefer fewer required dependencies. | `TypeScript, JavaScript` · `2_frontend/src/` | `all` · `2_frontend/src/http.ts` · `Proposed file` · `HTTP client` | Contrasts directly with `ky`; checks `package.json`. |
-| 31 | `colinhacks/zod` | Inspect TypeScript runtime schema validation, type inference, and formatted parse errors. | **Req:** Validate structured inputs locally.<br>**Pref:** Prefer zero runtime dependencies. | `TypeScript` · `2_frontend/src/` | `all` · `2_frontend/src/schemas.ts` · `Proposed file` · `TS schema validator` | Zero-dep TS library; clean Tree-sitter symbol output. |
-| 32 | `expressjs/express` | Inspect Express middleware chaining, route matching, error handlers, and response helpers. | **Req:** Support middleware and error handling.<br>**Pref:** Prefer minimal required dependencies. | `JavaScript, Node` · `1_backend/` | `all` · `1_backend/express_app.js` · `Proposed file` · `Node web framework` | Classic JS repo; rich `package.json` dependency list. |
-| 33 | `fastify/fastify` | Inspect Fastify plugin encapsulation, schema validation, hooks, and async request handling. | **Req:** Support async route handlers.<br>**Pref:** Prefer fewer required dependencies. | `JavaScript, TypeScript, Node` · `1_backend/` | `all` · `1_backend/fastify_app.ts` · `Proposed file` · `Fastify server` | Good contrast vs. `express` in JS/TS. |
-| 34 | `pmndrs/zustand` | Inspect lightweight React store creation, selectors, middleware (`persist`), and TypeScript types. | **Req:** Manage client state locally.<br>**Pref:** Prefer minimal external dependencies. | `React, TypeScript` · `2_frontend/src/` | `view` · `2_frontend/src/store.ts` · `Proposed file` · `React state store` | Tests `view` scope + minimal TS deps. |
-| 35 | `TanStack/query` | Inspect async query caching, background refetching, retries, and stale-while-revalidate state management. | **Req:** Support async request caching and cancellation.<br>**Pref:** Prefer clean TypeScript types. | `React, TypeScript` · `2_frontend/src/` | `view` · `2_frontend/src/queryClient.ts` · `Proposed file` · `Async cache manager` | Monorepo stress test; checks tree truncation/limits. |
-| 36 | `lucide-icons/lucide` | Inspect how React icon components are generated, exported, and tree-shaken in TypeScript. | **Req:** Provide tree-shakeable React components.<br>**Pref:** Prefer zero runtime dependencies. | `React, TypeScript` · `2_frontend/src/` | `view` · `2_frontend/src/icons.tsx` · `Proposed file` · `UI icon library` | Large monorepo edge case (huge file tree). |
+| 31 | `sindresorhus/ky` | Find reusable request cancellation and retry handling for a React dashboard using TypeScript fetch wrappers. | **Req:** Support request cancellation.<br>**Pref:** Prefer configurable retries; Prefer zero runtime dependencies. | `React, TypeScript` · `2_frontend/src/` | `all` · `2_frontend/src/api.ts` · `Proposed file` · `Fetch HTTP client` | Clean TS repo; Tree-sitter parsing; near-zero deps. |
+| 32 | `axios/axios` | Inspect HTTP request interceptors, timeout handling, cancellation (`AbortController`), and error shaping. | **Req:** Support request cancellation and timeouts.<br>**Pref:** Prefer fewer required dependencies. | `TypeScript, JavaScript` · `2_frontend/src/` | `all` · `2_frontend/src/http.ts` · `Proposed file` · `HTTP client` | Contrasts directly with `ky`; checks `package.json`. |
+| 33 | `colinhacks/zod` | Inspect TypeScript runtime schema validation, type inference, and formatted parse errors. | **Req:** Validate structured inputs locally.<br>**Pref:** Prefer zero runtime dependencies. | `TypeScript` · `2_frontend/src/` | `all` · `2_frontend/src/schemas.ts` · `Proposed file` · `TS schema validator` | Zero-dep TS library; clean Tree-sitter symbol output. |
+| 34 | `expressjs/express` | Inspect Express middleware chaining, route matching, error handlers, and response helpers. | **Req:** Support middleware and error handling.<br>**Pref:** Prefer minimal required dependencies. | `JavaScript, Node` · `1_backend/` | `all` · `1_backend/express_app.js` · `Proposed file` · `Node web framework` | Classic JS repo; rich `package.json` dependency list. |
+| 35 | `fastify/fastify` | Inspect Fastify plugin encapsulation, schema validation, hooks, and async request handling. | **Req:** Support async route handlers.<br>**Pref:** Prefer fewer required dependencies. | `JavaScript, TypeScript, Node` · `1_backend/` | `all` · `1_backend/fastify_app.ts` · `Proposed file` · `Fastify server` | Good contrast vs. `express` in JS/TS. |
+| 36 | `pmndrs/zustand` | Inspect lightweight React store creation, selectors, middleware (`persist`), and TypeScript types. | **Req:** Manage client state locally.<br>**Pref:** Prefer minimal external dependencies. | `React, TypeScript` · `2_frontend/src/` | `view` · `2_frontend/src/store.ts` · `Proposed file` · `React state store` | Tests `view` scope + minimal TS deps. |
 | 37 | `lodash/lodash` | Inspect pure JavaScript utility functions (`debounce`, `throttle`, `cloneDeep`) for local processing. | **Req:** Process data locally with zero network calls.<br>**Pref:** Prefer zero runtime dependencies. | `JavaScript` · `2_frontend/src/` | `all` · `2_frontend/src/utils.js` · `Proposed file` · `JS utility toolkit` | Large flat JS module repo; checks Tree-sitter `.js`. |
 | 38 | `date-fns/date-fns` | Inspect immutable date parsing, formatting, and timezone helpers in TypeScript. | **Req:** Format dates locally without mutating inputs.<br>**Pref:** Prefer modular tree-shakeable exports. | `TypeScript` · `2_frontend/src/` | `all` · `2_frontend/src/dates.ts` · `Proposed file` · `Date utilities` | Tests large TS utility collection & zero deps. |
 | 39 | `markedjs/marked` | Inspect Markdown lexing, token parsing, HTML rendering, and XSS/sanitization notes. | **Req:** Parse Markdown locally without code execution.<br>**Pref:** Prefer minimal dependencies. | `TypeScript, JavaScript` · `2_frontend/src/` | `all` · `2_frontend/src/markdown.ts` · `Proposed file` · `Markdown parser` | Compact TS parser; checks license & zero deps. |
@@ -110,29 +115,39 @@ Set **Max repos: `2`**, paste both lines into **GitHub repositories**, and reuse
 
 ---
 
-## Group 5 · Go & Java (41–46)
+## Group 5 · Go & Java (41–50) — *Person 2*
 
 | # | Repository | Query | Required / Preferred | Stack & Modules | Slot #1 (`Scope` · `Target Path` · `Status` · `Label`) | Expected Focus |
 | --- | --- | --- | --- | --- | --- | --- |
 | 41 | `gin-gonic/gin` | Inspect Go HTTP router registration, middleware chaining, JSON binding, and recovery handling. | **Req:** Support HTTP middleware and error recovery.<br>**Pref:** Prefer minimal external dependencies. | `Go` · `backend/` | `all` · `backend/router.go` · `Proposed file` · `Go HTTP framework` | Tests Tree-sitter `.go` parsing + `go.mod` manifest. |
 | 42 | `go-chi/chi` | Inspect lightweight idiomatic Go HTTP routing compatible with `net/http` handlers. | **Req:** Support standard `net/http` middleware.<br>**Pref:** Prefer minimal external dependencies. | `Go` · `backend/` | `all` · `backend/chi_router.go` · `Proposed file` · `Go micro-router` | Contrasts directly with `gin`; zero/minimal deps. |
-| 43 | `spf13/cobra` | Inspect Go CLI command trees, flag binding, and subcommand execution structure. | **Req:** Process CLI flags locally.<br>**Pref:** Prefer clear command API. | `Go` · `cmd/` | `all` · `cmd/root.go` · `Proposed file` · `Go CLI library` | Tests `.go` symbols + `go.mod` deps. |
-| 44 | `sirupsen/logrus` | Inspect structured Go logging, formatters, hooks, and thread-safe entry emission. | **Req:** Write structured logs locally.<br>**Pref:** Prefer minimal external dependencies. | `Go` · `pkg/log/` | `all` · `pkg/log/logger.go` · `Proposed file` · `Go structured logger` | Small clean Go repo; quick `.go` regression check. |
-| 45 | `google/gson` | Inspect Java JSON serialization/deserialization, custom `TypeAdapter` hooks, and null handling. | **Req:** Serialize and parse JSON locally without remote calls.<br>**Pref:** Prefer minimal external dependencies. | `Java` · `src/main/java/` | `all` · `src/main/java/JsonCodec.java` · `Proposed file` · `Java JSON codec` | Tests Tree-sitter `.java` parsing & local-only check. |
-| 46 | `square/okhttp` | Inspect Java/Kotlin HTTP client connection pooling, interceptors, timeouts, and retry behavior. | **Req:** Support configurable request timeouts.<br>**Pref:** Prefer clear interceptor API. | `Java` · `src/main/java/` | `all` · `src/main/java/HttpClient.java` · `Proposed file` · `Java HTTP client` | Mixed Java/Kotlin repo; checks `.java` vs. unsupported `.kt` honesty. |
+| 43 | `gorilla/mux` | Inspect Go URL path parameter matching, subrouters, and HTTP method routing. | **Req:** Match parameterized HTTP routes.<br>**Pref:** Prefer minimal external dependencies. | `Go` · `backend/` | `all` · `backend/mux_router.go` · `Proposed file` · `Go URL router` | Classic small Go router; clean `.go` symbol output. |
+| 44 | `go-resty/resty` | Inspect Go HTTP client retry logic, timeouts, request middleware, and response decoding. | **Req:** Support configurable request timeouts and retries.<br>**Pref:** Prefer fewer required dependencies. | `Go` · `backend/` | `all` · `backend/http_client.go` · `Proposed file` · `Go HTTP client` | Good Go network-sink & timeout comparison test. |
+| 45 | `spf13/cobra` | Inspect Go CLI command trees, flag binding, and subcommand execution structure. | **Req:** Process CLI flags locally.<br>**Pref:** Prefer clear command API. | `Go` · `cmd/` | `all` · `cmd/root.go` · `Proposed file` · `Go CLI library` | Tests `.go` symbols + `go.mod` deps. |
+| 46 | `sirupsen/logrus` | Inspect structured Go logging, formatters, hooks, and thread-safe entry emission. | **Req:** Write structured logs locally.<br>**Pref:** Prefer minimal external dependencies. | `Go` · `pkg/log/` | `all` · `pkg/log/logger.go` · `Proposed file` · `Go structured logger` | Small clean Go repo; quick `.go` regression check. |
+| 47 | `google/gson` | Inspect Java JSON serialization/deserialization, custom `TypeAdapter` hooks, and null handling. | **Req:** Serialize and parse JSON locally without remote calls.<br>**Pref:** Prefer minimal external dependencies. | `Java` · `src/main/java/` | `all` · `src/main/java/JsonCodec.java` · `Proposed file` · `Java JSON codec` | Tests Tree-sitter `.java` parsing & local-only check. |
+| 48 | `FasterXML/jackson-core` | Inspect Java streaming JSON parser/generator (`JsonParser`, `JsonGenerator`) and buffer handling. | **Req:** Parse JSON streams locally without remote calls.<br>**Pref:** Prefer minimal external dependencies. | `Java` · `src/main/java/` | `all` · `src/main/java/StreamJson.java` · `Proposed file` · `Java JSON stream` | Contrasts directly with `google/gson` in Java. |
+| 49 | `square/okhttp` | Inspect Java/Kotlin HTTP client connection pooling, interceptors, timeouts, and retry behavior. | **Req:** Support configurable request timeouts.<br>**Pref:** Prefer clear interceptor API. | `Java` · `src/main/java/` | `all` · `src/main/java/HttpClient.java` · `Proposed file` · `Java HTTP client` | Mixed Java/Kotlin repo; checks `.java` vs. unsupported `.kt` honesty. |
+| 50 | `junit-team/junit5` | Inspect Java test lifecycle annotations, extensions, and test discovery architecture. | **Req:** Discover and organize test cases cleanly.<br>**Pref:** Prefer modular architecture. | `Java` · `src/test/java/` | `all` · `src/test/java/TestRunner.java` · `Proposed file` · `Java test framework` | Large Java repo; checks bounded file limits & `.java` AST. |
 
 ---
 
-## Group 6 · Unsupported-Language & Docs-Only Edge Cases (47–50)
+## Group 6 · Monorepo Stress, AI SDKs & Unsupported-Language Edge Cases (51–60) — *Person 2*
 
-These 4 tests verify that Evaloryx **never crashes or invents findings** when given unsupported languages or zero-code repos:
+These 10 tests stress-test **tree truncation, network sinks, AI SDKs, unsupported languages, and zero-code repos** so you confirm Evaloryx never crashes or hallucinates:
 
 | # | Repository | Query | Required / Preferred | Stack & Modules | Slot #1 (`Scope` · `Target Path` · `Status` · `Label`) | Expected Honest Behavior |
 | --- | --- | --- | --- | --- | --- | --- |
-| 47 | `astral-sh/ruff` | Inspect Rust Python linter rules, AST checks, and CLI configuration handling. | **Req:** Parse Python files statically.<br>**Pref:** Prefer fast local execution. | `Rust` · `src/` | `all` · `src/linter.rs` · `Proposed file` · `Rust linter` | Must honestly flag `.rs` as unsupported (or only inspect `.py` helper scripts if present) — no fabricated Rust AST claims. |
-| 48 | `JamesNK/Newtonsoft.Json` | Inspect C# JSON serializer settings, custom converters, and error handling. | **Req:** Parse JSON locally with no network calls.<br>**Pref:** Prefer minimal dependencies. | `C#` · `Src/` | `all` · `Src/JsonHelper.cs` · `Proposed file` · `C# JSON library` | Must emit limitation that no supported code files (`.py, .ts, .tsx, .js, .jsx, .java, .go`) were found. |
-| 49 | `nlohmann/json` | Inspect header-only C++ JSON parsing, serialization, and exception handling. | **Req:** Parse JSON locally in C++.<br>**Pref:** Prefer header-only minimal dependencies. | `C++` · `include/` | `all` · `include/json.hpp` · `Proposed file` · `C++ JSON parser` | Must honestly report unsupported `.hpp`/`.cpp` instead of inventing findings. |
-| 50 | `sindresorhus/awesome` | Find reusable code in this repository to build a local JSON API client. | **Req:** Support local-only processing.<br>**Pref:** Prefer minimal dependencies. | `Markdown` · `docs/` | `all` · `1_backend/client.py` · `Proposed file` · `Docs-only edge case` | Docs/README-only repo — must report no supported code files found and mark requirements `unknown`. |
+| 51 | `TanStack/query` | Inspect async query caching, background refetching, retries, and stale-while-revalidate state management. | **Req:** Support async request caching and cancellation.<br>**Pref:** Prefer clean TypeScript types. | `React, TypeScript` · `2_frontend/src/` | `view` · `2_frontend/src/queryClient.ts` · `Proposed file` · `Monorepo stress (TS)` | Large monorepo; checks tree truncation & file caps cleanly. |
+| 52 | `lucide-icons/lucide` | Inspect how React icon components are generated, exported, and tree-shaken in TypeScript. | **Req:** Provide tree-shakeable React components.<br>**Pref:** Prefer zero runtime dependencies. | `React, TypeScript` · `2_frontend/src/` | `view` · `2_frontend/src/icons.tsx` · `Proposed file` · `Massive tree stress` | Very large icon file tree; verifies bounded traversal. |
+| 53 | `openai/openai-python` | Inspect OpenAI Python SDK client, retries, timeouts, streaming, and outbound HTTPS API calls. | **Req:** Process supplied input locally without outbound network uploads.<br>**Pref:** Prefer minimal dependencies. | `Python` · `1_backend/llm/` | `all` · `1_backend/llm/openai_client.py` · `Proposed file` · `AI SDK (network test)` | Intentional **outbound API / `local_only` contradiction** check. |
+| 54 | `langchain-ai/langgraph` | Inspect stateful graph-based AI agent orchestration, checkpointing, and streaming execution. | **Req:** Support stateful multi-step graph execution.<br>**Pref:** Prefer minimal external dependencies. | `Python` · `1_backend/agents/` | `all` · `1_backend/agents/graph.py` · `Proposed file` · `Agent graph engine` | Complex Python AI monorepo; checks deps & limits. |
+| 55 | `huggingface/huggingface_hub` | Inspect model/file download helpers, local caching, retry handling, and outbound hub requests. | **Req:** Cache downloaded artifacts locally.<br>**Pref:** Prefer explicit offline mode. | `Python` · `1_backend/models/` | `all` · `1_backend/models/hub.py` · `Proposed file` · `Model hub client` | Great real-world offline vs. optional-download test. |
+| 56 | `duckdb/duckdb` | Inspect DuckDB Python bindings and embedded analytical SQL engine architecture. | **Req:** Run analytical SQL queries locally.<br>**Pref:** Prefer minimal external dependencies. | `Python, C++` · `1_backend/db/` | `all` · `1_backend/db/analytics.py` · `Proposed file` · `Mixed C++ / Python` | Mixed repo; should inspect Python files honestly without inventing C++ AST claims. |
+| 57 | `astral-sh/ruff` | Inspect Rust Python linter rules, AST checks, and CLI configuration handling. | **Req:** Parse Python files statically.<br>**Pref:** Prefer fast local execution. | `Rust` · `src/` | `all` · `src/linter.rs` · `Proposed file` · `Rust linter` | Must honestly flag `.rs` as unsupported — no fabricated Rust AST claims. |
+| 58 | `JamesNK/Newtonsoft.Json` | Inspect C# JSON serializer settings, custom converters, and error handling. | **Req:** Parse JSON locally with no network calls.<br>**Pref:** Prefer minimal dependencies. | `C#` · `Src/` | `all` · `Src/JsonHelper.cs` · `Proposed file` · `C# JSON library` | Must emit limitation that no supported code files (`.py, .ts, .tsx, .js, .jsx, .java, .go`) were found. |
+| 59 | `nlohmann/json` | Inspect header-only C++ JSON parsing, serialization, and exception handling. | **Req:** Parse JSON locally in C++.<br>**Pref:** Prefer header-only minimal dependencies. | `C++` · `include/` | `all` · `include/json.hpp` · `Proposed file` · `C++ JSON parser` | Must honestly report unsupported `.hpp`/`.cpp` instead of inventing findings. |
+| 60 | `sindresorhus/awesome` | Find reusable code in this repository to build a local JSON API client. | **Req:** Support local-only processing.<br>**Pref:** Prefer minimal dependencies. | `Markdown` · `docs/` | `all` · `1_backend/client.py` · `Proposed file` · `Docs-only edge case` | Docs/README-only repo — must report no supported code files found and mark requirements `unknown`. |
 
 ---
 
