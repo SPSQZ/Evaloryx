@@ -4,7 +4,42 @@
 
 Give Evaloryx a feature request or describe a project, its constraints and its folder structure. It searches across repositories, follows the code behind each relevant feature and proposes **what to reuse, what to adapt, what to build and where each piece belongs**. Every recommendation explains the source evidence and any open questions.
 
-This repository contains the design and a [worked request, source report and project plan](examples/source-citations.json). The search engine and interface are planned.
+This repository includes the working **FastAPI backend** (`1_backend/`), **React + TypeScript + Tailwind frontend** (`2_frontend/`), shared OpenAPI contract (`1_backend/openapi.json`), worked [source-citations example](examples/source-citations.json), and a 60-project manual QA guide ([test/evaloryx_60_test_projects.md](test/evaloryx_60_test_projects.md)).
+
+## Quick start
+
+**Terminal 1 — Backend (`http://127.0.0.1:8000`):**
+```powershell
+cd 1_backend
+.\run_backend.ps1        # macOS/Linux: ./run_backend.sh
+```
+
+**Terminal 2 — Frontend (`http://localhost:5173`):**
+```powershell
+cd 2_frontend
+npm install
+npm run dev
+```
+
+*(Optional keys in `1_backend/.env`: add a read-only `GITHUB_TOKEN` for higher rate limits + `/search/code`, and `GEMINI_API_KEY` or `OPENAI_API_KEY` / `LLM_BASE_URL` for grounded AI reasoning via `google-genai` or `openai`-compatible endpoints. The app runs deterministically with zero keys.)*
+
+### Verify locally
+```powershell
+cd 1_backend
+.venv\Scripts\pytest.exe -q          # live tests run with -m live when keys are set
+
+cd ..\2_frontend
+npm run typecheck
+npm run test
+npm run build
+```
+
+## What's built right now
+
+- **Universal Input Normalizer (`POST /inputs/parse`)** — Accepts plain text, Markdown (including chained ` ```mermaid ` diagrams), JSON specs / React Flow `{ nodes, edges }` graphs / `package.json`, and GitHub repo URLs while preserving roles and asking clarifying questions when diagrams are vague.
+- **2-Speed Search (`POST /scout` → `POST /jobs`)** — Fast Scout returns honest `Unverified leads` with context-scoped per-role queries (`language:` filter, code signatures, fallback). Deep Verify pins commit SHAs, parses Python AST + Tree-sitter (`ts/tsx/js/jsx/java/go`), traces cross-file calls, scopes dependencies to the entry call path, and runs a **real Adaptive Search 2nd pass** on unresolved required gaps.
+- **Knowledge Index & Offline Word Search (`GET /index/search`)** — SQLite persists jobs/SSE replay (`Last-Event-ID`), reuses cached analysis metadata on matching `(repo, commit, path, symbol, analysis_version, assumptions)`, and indexes fetched files with **SQLite FTS5** for instant word/symbol search.
+- **3-Layer Output (`2_frontend/`)** — 10-second Decision Summary (+ **Export `.md` / `.json`**), 4 interactive proof tabs (`Compare & Score` with Claim Audit badges, `Evidence & Code`, `Fit, Flow & Swap` with counterfactual **"What Breaks If I Swap?"**, `Risks & Build vs. Reuse`), and a collapsed Layer 3 Audit Trail.
 
 ## Worked example · Adding source citations to Evaloryx
 

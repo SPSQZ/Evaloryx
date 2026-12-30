@@ -1,9 +1,16 @@
-import { BookOpen, FileJson, FlaskConical, Play, RotateCcw, Server, SlidersHorizontal } from "lucide-react";
-import { useState } from "react";
-import { FIELD_HELP, SEARCH_EXAMPLES } from "../data/examples";
+import {
+  ArrowRight,
+  Compass,
+  FileUp,
+  RotateCcw,
+  SlidersHorizontal,
+  Sparkles,
+  Upload,
+} from "lucide-react";
+import { useRef, useState } from "react";
+import { FIELD_HELP } from "../data/examples";
 import type { ReadinessResponse } from "../types";
 import { HelpTip } from "./HelpTip";
-import { StatusBadge } from "./StatusBadge";
 
 export interface BriefFormValues {
   apiBase: string;
@@ -22,13 +29,14 @@ interface BriefFormProps {
   values: BriefFormValues;
   busy: boolean;
   readiness: ReadinessResponse | null;
-  backendError: string | null;
+  parseMessage: string | null;
+  clarifyingQuestions: string[];
+  parseWarnings: string[];
   onChange: (patch: Partial<BriefFormValues>) => void;
-  onCheckBackend: () => void;
+  onParseInput: (content: string, filename?: string) => void;
+  onRunScout: () => void;
   onRunJob: () => void;
-  onRunCitationDemo: () => void;
-  onLoadBlueprintJson: () => void;
-  onApplyExample: (exampleId: string) => void;
+  onRunDemo: () => void;
   onReset: () => void;
 }
 
@@ -36,17 +44,43 @@ export function BriefForm({
   values,
   busy,
   readiness,
-  backendError,
+  parseMessage,
+  clarifyingQuestions,
+  parseWarnings,
   onChange,
-  onCheckBackend,
+  onParseInput,
+  onRunScout,
   onRunJob,
-  onRunCitationDemo,
-  onLoadBlueprintJson,
-  onApplyExample,
+  onRunDemo,
   onReset,
 }: BriefFormProps) {
-  const [selectedExample, setSelectedExample] = useState(SEARCH_EXAMPLES[0].id);
   const [showAdvanced, setShowAdvanced] = useState(false);
+  const [showImport, setShowImport] = useState(false);
+  const [importText, setImportText] = useState("");
+  const [dragActive, setDragActive] = useState(false);
+  const [lastFileName, setLastFileName] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const ingestFile = async (file: File) => {
+    const text = await file.text();
+    setLastFileName(file.name);
+    setImportText(text);
+    onParseInput(text, file.name);
+  };
+
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    await ingestFile(file);
+    e.target.value = "";
+  };
+
+  const handleDrop = async (e: React.DragEvent<HTMLElement>) => {
+    e.preventDefault();
+    setDragActive(false);
+    const file = e.dataTransfer.files?.[0];
+    if (file) await ingestFile(file);
+  };
 
   const advancedCount = [
     values.requiredText.trim(),
@@ -56,130 +90,137 @@ export function BriefForm({
   ].filter(Boolean).length;
 
   return (
-    <section className="panel space-y-4">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h2 className="flex items-center text-base font-bold text-ink">
-            1. Project Brief
-            <code className="ml-2 rounded bg-surface-elevated px-1.5 py-0.5 text-[11px] font-medium text-muted">
-              POST /jobs
-            </code>
-          </h2>
-          <p className="mt-0.5 text-xs text-muted">
-            Read-only GitHub API discovery &amp; static inspection. No cloning, installing, or executing candidate code.
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            className="btn btn-ghost text-xs"
-            disabled={busy}
-            onClick={onRunCitationDemo}
-            title="Runs POST /demo/citation-case-study on the controlled fictional A–E fixtures"
-          >
-            <FlaskConical className="h-3.5 w-3.5" />
-            Load citation fixture
-          </button>
-          <button
-            type="button"
-            className="btn btn-ghost text-xs"
-            disabled={busy}
-            onClick={onLoadBlueprintJson}
-            title="Loads GET /examples/source-citations static blueprint JSON"
-          >
-            <FileJson className="h-3.5 w-3.5" />
-            Blueprint JSON
-          </button>
-          <button type="button" className="btn btn-ghost text-xs" disabled={busy} onClick={onReset}>
-            <RotateCcw className="h-3.5 w-3.5" />
-            Reset Brief
-          </button>
-          <button type="button" className="btn btn-primary text-xs" disabled={busy} onClick={onRunJob}>
-            <Play className="h-3.5 w-3.5 fill-current" />
-            Run Deep Search
-          </button>
-        </div>
-      </div>
-
-      {/* Backend connection bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-canvas/80 px-3 py-2 text-xs">
-        <div className="flex flex-wrap items-center gap-2">
-          <Server className="h-3.5 w-3.5 text-muted" />
-          {readiness ? (
-            <>
-              <StatusBadge value="connected" label="Backend connected" />
-              <span className="text-muted">
-                GitHub token:{" "}
-                <strong className={readiness.github_token_configured ? "text-ok" : "text-warn"}>
-                  {readiness.github_token_configured ? "configured" : "missing (limited discovery)"}
-                </strong>
-              </span>
-              <span className="text-line-strong">·</span>
-              <span className="text-muted">
-                AI:{" "}
-                <strong className={readiness.llm_available ? "text-ok" : "text-ink"}>
-                  {readiness.llm_available ? readiness.llm_provider : "deterministic only"}
-                </strong>
-              </span>
-              <span className="text-line-strong">·</span>
-              <span className="text-muted">
-                Parsers:{" "}
-                <code className="text-ink">
-                  .py{readiness.treesitter_extensions.length ? `, ${readiness.treesitter_extensions.join(", ")}` : ""}
-                </code>
-              </span>
-            </>
+    <section
+      className={`panel panel-glow space-y-5 transition-all ${
+        dragActive ? "ring-2 ring-accent/70 border-accent/60" : ""
+      }`}
+      onDragOver={(e) => {
+        e.preventDefault();
+        setDragActive(true);
+      }}
+      onDragLeave={() => setDragActive(false)}
+      onDrop={(e) => void handleDrop(e)}
+    >
+      {/* Drag-and-drop Universal Input bar */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-dashed border-line-strong bg-white/[0.025] px-3.5 py-2.5">
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          {dragActive ? (
+            <FileUp className="h-4 w-4 text-accent" />
           ) : (
-            <>
-              <StatusBadge value={backendError ? "failed" : "unknown"} label={backendError ? "Offline" : "Checking…"} />
-              <span className="text-muted">
-                {backendError
-                  ? `${backendError} — start 1_backend with .\\run_backend.ps1`
-                  : "Probing GET /ready…"}
-              </span>
-            </>
+            <Upload className="h-3.5 w-3.5 text-accent" />
+          )}
+          <span className="font-medium text-ink">
+            {dragActive ? "Drop to auto-fill brief & flow" : "Drop a spec or diagram"}
+          </span>
+          <span className="text-[11px] text-muted">
+            .md · .mmd · .json · .txt · GitHub URL
+          </span>
+          {lastFileName && (
+            <span className="rounded-full border border-ok/30 bg-ok/10 px-2 py-0.5 font-mono text-[10px] text-ok">
+              {lastFileName}
+            </span>
           )}
         </div>
-        <button type="button" onClick={onCheckBackend} className="text-xs font-semibold text-accent hover:underline">
-          Recheck
-        </button>
+        <div className="flex items-center gap-2">
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".md,.markdown,.json,.txt,.mmd,.mermaid"
+            className="hidden"
+            onChange={(e) => void handleFileChange(e)}
+          />
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => fileInputRef.current?.click()}
+            className="btn btn-ghost px-2.5 py-1 text-xs"
+          >
+            Upload file
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowImport((v) => !v)}
+            className="px-2 py-1 text-xs font-medium text-accent transition-opacity hover:opacity-80 cursor-pointer"
+          >
+            {showImport ? "Hide paste" : "Paste spec"}
+          </button>
+        </div>
       </div>
 
-      {/* Preset bar */}
-      <div className="flex flex-wrap items-center gap-2 rounded-lg border border-line bg-surface-elevated/60 px-3 py-2">
-        <BookOpen className="h-3.5 w-3.5 text-accent" />
-        <label htmlFor="preset-select" className="text-xs font-medium text-ink">
-          Start with an example
-        </label>
-        <select
-          id="preset-select"
-          value={selectedExample}
-          onChange={(e) => setSelectedExample(e.target.value)}
-          className="rounded-md border border-line bg-canvas px-2.5 py-1 text-xs text-ink focus:border-accent focus:outline-none"
-        >
-          {SEARCH_EXAMPLES.map((ex) => (
-            <option key={ex.id} value={ex.id}>
-              {ex.title}
-            </option>
-          ))}
-        </select>
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => onApplyExample(selectedExample)}
-          className="rounded-md border border-line-strong bg-canvas px-2.5 py-1 text-xs font-semibold text-ink hover:border-accent hover:text-accent disabled:opacity-50"
-        >
-          Use example
-        </button>
-        <span className="text-[11px] text-muted">Replaces brief &amp; slots without starting a search.</span>
-      </div>
+      {showImport && (
+        <div className="space-y-2">
+          <textarea
+            rows={4}
+            value={importText}
+            onChange={(e) => setImportText(e.target.value)}
+            placeholder="Paste a Markdown spec with ```mermaid diagram, React Flow JSON {nodes, edges}, package.json, or a GitHub URL..."
+            className="input-control font-mono text-xs"
+          />
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-[11px] text-warn">
+              {importText.trim()
+                ? "Unapplied text in paste box — click Auto-fill before running Deep Search."
+                : "Paste a Markdown spec, Mermaid diagram, JSON graph, or GitHub URL."}
+            </span>
+            <button
+              type="button"
+              className="btn btn-ghost px-3 py-1.5 text-xs border-warn/50 text-warn hover:border-warn hover:bg-warn/10"
+              disabled={busy || !importText.trim()}
+              onClick={() => {
+                setLastFileName(null);
+                onParseInput(importText);
+                setShowImport(false);
+              }}
+            >
+              Auto-fill Brief &amp; Flow
+            </button>
+          </div>
+        </div>
+      )}
 
-      {/* Form grid — Simple mode by default; Advanced fields behind one toggle */}
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-        <div className="md:col-span-2">
-          <label htmlFor="input-repos" className="mb-1 flex items-center text-xs font-medium text-muted">
-            GitHub repositories (one per line; leave blank for discovery)
+      {(parseMessage || parseWarnings.length > 0 || clarifyingQuestions.length > 0) && (
+        <div className="space-y-1.5">
+          {parseMessage && (
+            <p className="rounded-lg border border-ok/25 bg-ok/10 px-3 py-1.5 text-[11px] text-ok">
+              {parseMessage}
+            </p>
+          )}
+          {parseWarnings.length > 0 && (
+            <ul className="list-disc rounded-lg border border-warn/25 bg-warn/10 py-1.5 pl-6 pr-3 text-[11px] text-warn">
+              {parseWarnings.map((w, i) => (
+                <li key={i}>{w}</li>
+              ))}
+            </ul>
+          )}
+          {clarifyingQuestions.length > 0 && (
+            <div className="rounded-lg border border-warn/30 bg-warn/10 px-3 py-1.5 text-[11px] text-[#fde68a]">
+              <strong>Tip:</strong> {clarifyingQuestions.join(" ")}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Main Query + Repositories */}
+      <div className="space-y-4">
+        <div>
+          <label htmlFor="input-query" className="mb-1.5 flex items-center text-xs font-medium text-muted">
+            What do you want to build or verify?
+            <HelpTip label="Query" text={FIELD_HELP.query} />
+          </label>
+          <textarea
+            id="input-query"
+            rows={3}
+            className="input-control text-[15px] leading-relaxed"
+            placeholder="Describe the feature, constraints, or architecture you need — e.g., async Python HTTP client with timeouts and minimal deps..."
+            value={values.query}
+            onChange={(e) => onChange({ query: e.target.value })}
+          />
+        </div>
+
+        <div>
+          <label htmlFor="input-repos" className="mb-1.5 flex items-center text-xs font-medium text-muted">
+            Target GitHub repositories
+            <span className="ml-1.5 font-normal text-muted/70">· optional, one per line (leave blank to discover)</span>
             <HelpTip label="GitHub repositories" text={FIELD_HELP.repositories} />
           </label>
           <textarea
@@ -191,161 +232,188 @@ export function BriefForm({
             onChange={(e) => onChange({ repositoriesText: e.target.value })}
           />
         </div>
+      </div>
 
-        <div className="md:col-span-2">
-          <label htmlFor="input-query" className="mb-1 flex items-center text-xs font-medium text-muted">
-            Query (what feature are you looking for or checking?)
-            <HelpTip label="Query" text={FIELD_HELP.query} />
-          </label>
-          <textarea
-            id="input-query"
-            rows={2}
-            className="input-control"
-            placeholder="Describe the feature or project need..."
-            value={values.query}
-            onChange={(e) => onChange({ query: e.target.value })}
-          />
-        </div>
-
-        <div className="md:col-span-2 flex flex-wrap items-center justify-between gap-2 pt-0.5">
-          <label className="flex cursor-pointer items-center gap-2 text-xs text-ink">
+      {/* Bottom control & single primary CTA bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
+        <div className="flex flex-wrap items-center gap-3">
+          <label className="flex cursor-pointer items-center gap-2 text-xs text-ink/90">
             <input
               type="checkbox"
               checked={values.localOnly}
               onChange={(e) => onChange({ localOnly: e.target.checked })}
-              className="h-4 w-4 rounded border-line bg-canvas accent-accent"
+              className="h-4 w-4 rounded border-line-strong bg-black/50 accent-accent"
             />
-            <span>Local analysis only — keep source out of remote AI APIs</span>
+            <span>Local only</span>
             <HelpTip label="Local analysis only" text={FIELD_HELP.localOnly} />
           </label>
+
+          {values.localOnly && readiness?.llm_available && (
+            <span className="rounded-full border border-warn/30 bg-warn/10 px-2.5 py-0.5 text-[11px] text-warn">
+              AI ({readiness.llm_provider}) paused — uncheck for full verdicts
+            </span>
+          )}
+          {!values.localOnly && readiness?.llm_available && (
+            <span className="rounded-full border border-ok/30 bg-ok/10 px-2.5 py-0.5 text-[11px] text-ok">
+              AI active · {readiness.llm_provider}
+            </span>
+          )}
 
           <button
             type="button"
             onClick={() => setShowAdvanced((v) => !v)}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface-elevated px-2.5 py-1.5 text-xs font-semibold text-ink transition-colors hover:border-accent hover:text-accent"
+            className="inline-flex items-center gap-1.5 rounded-full border border-line bg-white/[0.03] px-3 py-1 text-xs font-medium text-muted transition-colors hover:border-line-strong hover:text-ink cursor-pointer"
           >
-            <SlidersHorizontal className="h-3.5 w-3.5" />
-            {showAdvanced ? "Hide advanced options" : "Advanced options"}
+            <SlidersHorizontal className="h-3 w-3" />
+            {showAdvanced ? "Hide filters" : "Filters"}
             {!showAdvanced && advancedCount > 0 && (
-              <span className="rounded-full bg-accent/15 px-1.5 py-0.5 font-mono text-[10px] text-accent">
-                {advancedCount} set
+              <span className="rounded-full bg-accent/20 px-1.5 py-0.5 font-mono text-[10px] text-accent">
+                {advancedCount}
               </span>
             )}
           </button>
         </div>
 
-        {showAdvanced && (
-          <>
-            <div>
-              <label htmlFor="input-api" className="mb-1 flex items-center text-xs font-medium text-muted">
-                Main backend URL
-                <HelpTip label="Main backend URL" text={FIELD_HELP.apiBase} />
-              </label>
-              <input
-                id="input-api"
-                type="url"
-                className="input-control font-mono text-xs"
-                value={values.apiBase}
-                onChange={(e) => onChange({ apiBase: e.target.value })}
-                onBlur={onCheckBackend}
-              />
-            </div>
-
-            <div>
-              <label htmlFor="input-max-repos" className="mb-1 flex items-center text-xs font-medium text-muted">
-                Maximum repositories (1–5)
-                <HelpTip label="Maximum repositories" text={FIELD_HELP.maxRepos} />
-              </label>
-              <input
-                id="input-max-repos"
-                type="number"
-                min={1}
-                max={5}
-                className="input-control"
-                value={values.maxRepos}
-                onChange={(e) => onChange({ maxRepos: Number(e.target.value) })}
-              />
-            </div>
-
-            <div>
-              <label htmlFor="input-required" className="mb-1 flex items-center text-xs font-medium text-muted">
-                Required behaviors (one per line)
-                <HelpTip label="Required behaviors" text={FIELD_HELP.required} />
-              </label>
-              <textarea
-                id="input-required"
-                rows={4}
-                className="input-control text-xs"
-                placeholder={"Support asynchronous HTTP requests.\nAllow a request timeout to be configured."}
-                value={values.requiredText}
-                onChange={(e) => onChange({ requiredText: e.target.value })}
-              />
-            </div>
-
-            <div>
-              <label htmlFor="input-preferred" className="mb-1 flex items-center text-xs font-medium text-muted">
-                Preferred qualities (one per line)
-                <HelpTip label="Preferred qualities" text={FIELD_HELP.preferred} />
-              </label>
-              <textarea
-                id="input-preferred"
-                rows={4}
-                className="input-control text-xs"
-                placeholder={"Prefer fewer required dependencies.\nPrefer a small integration surface."}
-                value={values.preferredText}
-                onChange={(e) => onChange({ preferredText: e.target.value })}
-              />
-            </div>
-
-            <div>
-              <label htmlFor="input-stack" className="mb-1 flex items-center text-xs font-medium text-muted">
-                Stack (comma-separated)
-                <HelpTip label="Stack" text={FIELD_HELP.stack} />
-              </label>
-              <input
-                id="input-stack"
-                type="text"
-                className="input-control text-xs"
-                placeholder="Python, FastAPI, React, TypeScript"
-                value={values.stackText}
-                onChange={(e) => onChange({ stackText: e.target.value })}
-              />
-            </div>
-
-            <div>
-              <label htmlFor="input-modules" className="mb-1 flex items-center text-xs font-medium text-muted">
-                Target modules (comma-separated)
-                <HelpTip label="Target modules" text={FIELD_HELP.modules} />
-              </label>
-              <input
-                id="input-modules"
-                type="text"
-                className="input-control font-mono text-xs"
-                placeholder="1_backend/, 2_frontend/"
-                value={values.modulesText}
-                onChange={(e) => onChange({ modulesText: e.target.value })}
-              />
-            </div>
-
-            <div className="md:col-span-2">
-              <label htmlFor="input-flow" className="mb-1 flex items-center text-xs font-medium text-muted">
-                Auto-serialized{" "}
-                <code className="mx-1 rounded bg-surface-elevated px-1 py-0.5 text-[11px] text-ink">
-                  project.data_flow
-                </code>
-                <HelpTip label="Data flow" text={FIELD_HELP.dataFlow} />
-              </label>
-              <input
-                id="input-flow"
-                type="text"
-                className="input-control font-mono text-xs"
-                value={values.dataFlow}
-                onChange={(e) => onChange({ dataFlow: e.target.value })}
-              />
-            </div>
-          </>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            className="btn btn-ghost px-2.5 py-1.5 text-xs text-muted hover:text-ink"
+            disabled={busy}
+            onClick={() => {
+              setLastFileName(null);
+              onReset();
+            }}
+            title="Reset brief"
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+            Reset
+          </button>
+          <button
+            type="button"
+            className="btn btn-ghost px-3 py-1.5 text-xs border-warn/35 text-warn hover:border-warn/60 hover:bg-warn/10"
+            disabled={busy}
+            onClick={onRunDemo}
+            title="Runs the offline citation case study showcasing contradictions, hidden gems, Swap Impact, adapter, and export"
+          >
+            <Sparkles className="h-3.5 w-3.5" />
+            Try Demo
+          </button>
+          <button
+            type="button"
+            className="btn btn-ghost px-3 py-1.5 text-xs border-accent/30 text-accent hover:border-accent/60 hover:bg-accent/10"
+            disabled={busy}
+            onClick={onRunScout}
+            title="Fast Stage-1 GitHub lead discovery"
+          >
+            <Compass className="h-3.5 w-3.5" />
+            Fast Scout
+          </button>
+          <button
+            type="button"
+            className="btn btn-primary px-4 py-2 text-xs"
+            disabled={busy}
+            onClick={onRunJob}
+          >
+            Deep Search
+            <ArrowRight className="h-3.5 w-3.5" />
+          </button>
+        </div>
       </div>
+
+      {/* Collapsible Advanced Filters */}
+      {showAdvanced && (
+        <div className="grid grid-cols-1 gap-3 border-t border-line pt-4 md:grid-cols-2">
+          <div>
+            <label htmlFor="input-required" className="mb-1 flex items-center text-xs font-medium text-muted">
+              Required behaviors (one per line)
+              <HelpTip label="Required behaviors" text={FIELD_HELP.required} />
+            </label>
+            <textarea
+              id="input-required"
+              rows={3}
+              className="input-control text-xs"
+              placeholder={"Support asynchronous HTTP requests.\nAllow a request timeout to be configured."}
+              value={values.requiredText}
+              onChange={(e) => onChange({ requiredText: e.target.value })}
+            />
+          </div>
+
+          <div>
+            <label htmlFor="input-preferred" className="mb-1 flex items-center text-xs font-medium text-muted">
+              Preferred qualities (one per line)
+              <HelpTip label="Preferred qualities" text={FIELD_HELP.preferred} />
+            </label>
+            <textarea
+              id="input-preferred"
+              rows={3}
+              className="input-control text-xs"
+              placeholder={"Prefer fewer required dependencies.\nPrefer a small integration surface."}
+              value={values.preferredText}
+              onChange={(e) => onChange({ preferredText: e.target.value })}
+            />
+          </div>
+
+          <div>
+            <label htmlFor="input-stack" className="mb-1 flex items-center text-xs font-medium text-muted">
+              Stack (comma-separated)
+              <HelpTip label="Stack" text={FIELD_HELP.stack} />
+            </label>
+            <input
+              id="input-stack"
+              type="text"
+              className="input-control text-xs"
+              placeholder="Python, FastAPI, React, TypeScript"
+              value={values.stackText}
+              onChange={(e) => onChange({ stackText: e.target.value })}
+            />
+          </div>
+
+          <div>
+            <label htmlFor="input-modules" className="mb-1 flex items-center text-xs font-medium text-muted">
+              Target modules (comma-separated)
+              <HelpTip label="Target modules" text={FIELD_HELP.modules} />
+            </label>
+            <input
+              id="input-modules"
+              type="text"
+              className="input-control font-mono text-xs"
+              placeholder="1_backend/, 2_frontend/"
+              value={values.modulesText}
+              onChange={(e) => onChange({ modulesText: e.target.value })}
+            />
+          </div>
+
+          <div>
+            <label htmlFor="input-max-repos" className="mb-1 flex items-center text-xs font-medium text-muted">
+              Maximum repositories (1–5)
+              <HelpTip label="Maximum repositories" text={FIELD_HELP.maxRepos} />
+            </label>
+            <input
+              id="input-max-repos"
+              type="number"
+              min={1}
+              max={5}
+              className="input-control text-xs"
+              value={values.maxRepos}
+              onChange={(e) => onChange({ maxRepos: Number(e.target.value) })}
+            />
+          </div>
+
+          <div>
+            <label htmlFor="input-flow" className="mb-1 flex items-center text-xs font-medium text-muted">
+              Data flow summary
+              <HelpTip label="Data flow" text={FIELD_HELP.dataFlow} />
+            </label>
+            <input
+              id="input-flow"
+              type="text"
+              className="input-control font-mono text-xs"
+              value={values.dataFlow}
+              onChange={(e) => onChange({ dataFlow: e.target.value })}
+            />
+          </div>
+        </div>
+      )}
     </section>
   );
 }

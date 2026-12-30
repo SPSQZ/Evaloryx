@@ -1,10 +1,14 @@
 import type {
   EvidenceReport,
   IllustrativeExamplePayload,
+  IndexSearchResponse,
   JobCreated,
   JobRequest,
   JobStatus,
+  ParseInputRequest,
+  ParsedInputResponse,
   ReadinessResponse,
+  ScoutResponse,
 } from "./types";
 
 export const DEFAULT_API_BASE =
@@ -81,6 +85,44 @@ export async function getIllustrativeExample(rawBase: string): Promise<Illustrat
   return fetchJson<IllustrativeExamplePayload>(
     normalizeApiBase(rawBase),
     "/examples/source-citations"
+  );
+}
+
+export async function parseInput(
+  rawBase: string,
+  payload: ParseInputRequest
+): Promise<ParsedInputResponse> {
+  return fetchJson<ParsedInputResponse>(normalizeApiBase(rawBase), "/inputs/parse", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function runScout(
+  rawBase: string,
+  payload: JobRequest
+): Promise<ScoutResponse> {
+  return fetchJson<ScoutResponse>(normalizeApiBase(rawBase), "/scout", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+    signal: AbortSignal.timeout(25_000),
+  });
+}
+
+export async function searchIndexedCode(
+  rawBase: string,
+  query: string,
+  repo?: string,
+  limit = 20
+): Promise<IndexSearchResponse> {
+  const params = new URLSearchParams({ q: query, limit: String(limit) });
+  if (repo?.trim()) params.set("repo", repo.trim());
+  return fetchJson<IndexSearchResponse>(
+    normalizeApiBase(rawBase),
+    `/index/search?${params.toString()}`,
+    { signal: AbortSignal.timeout(10_000) }
   );
 }
 

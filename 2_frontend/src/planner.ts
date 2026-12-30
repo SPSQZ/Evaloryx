@@ -11,6 +11,7 @@ import type {
   RankedCandidate,
   RankingStatus,
   SourceRecord,
+  SwapImpact,
 } from "./types";
 
 export function indexSources(report: EvidenceReport): Map<string, SourceRecord> {
@@ -341,4 +342,93 @@ export function extractTargetModules(slots: FlowSlot[]): string[] {
       return slash >= 0 ? `${target.slice(0, slash + 1)}` : target;
     });
   return [...new Set(dirs)];
+}
+
+/** Counterfactual "What Breaks If I Swap?" diff over eligible candidates in the same role. */
+export function computeSwapImpacts(
+  report: EvidenceReport,
+  plan: DerivedPlan,
+  slots: FlowSlot[]
+): SwapImpact[] {
+  const reqText = new Map(report.requirements.map((r) => [r.id, r.text]));
+  const impacts: SwapImpact[] = [];
+
+  for (const [role, rows] of Object.entries(plan.rankingByRole)) {
+    const eligible = rows.filter((r) => r.status === "eligible");
+    if (eligible.length < 2) continue;
+
+    const slot = slots.find((s) => s.scope === role);
+    const currentId = resolveSlotCandidateId(
+      slot ?? { scope: role, selectedCandidate: null },
+      plan
+    );
+    const current = eligible.find((r) => r.candidate.id === currentId) ?? eligible[0];
+    const currentMap = new Map(current.findings.map((f) => [f.requirement_id, f]));
+
+    for (const alt of eligible) {
+      if (alt.candidate.id === current.candidate.id) continue;
+      const altMap = new Map(alt.findings.map((f) => [f.requirement_id, f]));
+      const allReqIds = [...new Set([...currentMap.keys(), ...altMap.keys()])];
+
+      const lostSupported: SwapImpact["lostSupported"] = [];
+      const gainedSupported: SwapImpact["gainedSupported"] = [];
+
+      for (const reqId of allReqIds) {
+        const curF = currentMap.get(reqId);
+        const altF = altMap.get(reqId);
+        if (curF?.verdict === "supported" && altF?.verdict !== "supported") {
+          lostSupported.push({
+            requirement_id: reqId,
+            text: reqText.get(reqId) ?? reqId,
+            reason: altF?.reason ?? "Not supported by alternative.",
+          });
+        } else if (altF?.verdict === "supported" && curF?.verdict !== "supported") {
+          gainedSupported.push({
+            requirement_id: reqId,
+            text: reqText.get(reqId) ?? reqId,
+            reason: altF.reason,
+          });
+        }
+      }
+
+      const interfaceNotes: string[] = [];
+      const curIfaces = report.interfaces.filter(
+        (i) => i.from === current.candidate.id || i.to === current.candidate.id
+      );
+      for (const ci of curIfaces) {
+        const peer = ci.from === current.candidate.id ? ci.to : ci.from;
+        const ai = report.interfaces.find(
+          (i) =>
+            (i.from === alt.candidate.id && i.to === peer) ||
+            (i.to === alt.candidate.id && i.from === peer)
+        );
+        if (!ai) {
+          interfaceNotes.push(`Interface with ${peer} is unverified for ${alt.candidate.id}.`);
+        } else if (ai.state !== ci.state) {
+          interfaceNotes.push(
+            `Boundary with ${peer} changes from '${ci.state}' to '${ai.state}'.`
+          );
+        } else {
+          interfaceNotes.push(
+            `Boundary with ${peer} stays '${ai.state}' (${ai.change}).`
+          );
+        }
+      }
+
+      const fmtScore = (r: RankedCandidate) =>
+        r.possible === 0 ? "0/0 (unranked)" : `${r.earned}/${r.possible}`;
+
+      impacts.push({
+        role,
+        currentId: current.candidate.id,
+        alternativeId: alt.candidate.id,
+        currentScore: fmtScore(current),
+        alternativeScore: fmtScore(alt),
+        lostSupported,
+        gainedSupported,
+        interfaceNotes,
+      });
+    }
+  }
+  return impacts;
 }

@@ -75,6 +75,20 @@ export function EvidencePanel({
             ))}
           </div>
         )}
+        {report.sources.length > 0 && (
+          <div className="space-y-1.5 border-t border-line pt-2.5">
+            <span className="text-[11px] font-medium text-muted">
+              All Cited Sources ({report.sources.length})
+            </span>
+            <div className="flex max-h-28 flex-wrap gap-1.5 overflow-y-auto pr-1">
+              <SourceChipList
+                ids={report.sources.map((s) => s.id)}
+                activeId={activeSourceId}
+                onSelect={onSelectSource}
+              />
+            </div>
+          </div>
+        )}
       </section>
 
       {/* Source Excerpt Viewer */}
@@ -87,10 +101,21 @@ export function EvidencePanel({
         </div>
 
         {!activeSource ? (
-          <div className="flex min-h-[180px] items-center justify-center rounded-lg border border-dashed border-line bg-canvas p-4 text-center text-xs text-muted">
-            Select a source badge (e.g., <code className="mx-1 text-accent">A3</code>,{" "}
-            <code className="mx-1 text-accent">B2</code>, <code className="mx-1 text-accent">D1</code>) to inspect the
-            exact pinned lines.
+          <div className="flex min-h-[180px] items-center justify-center rounded-lg border border-dashed border-line bg-black/35 p-4 text-center text-xs text-muted">
+            Select a source badge
+            {report.sources.length > 0 && (
+              <>
+                {" "}(e.g.,{" "}
+                {report.sources.slice(0, 3).map((s, i) => (
+                  <span key={s.id}>
+                    {i > 0 && ", "}
+                    <code className="text-accent">{s.id}</code>
+                  </span>
+                ))}
+                )
+              </>
+            )}{" "}
+            to inspect the exact pinned lines.
           </div>
         ) : (
           <div className="space-y-2.5">

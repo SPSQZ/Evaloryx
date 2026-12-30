@@ -36,6 +36,7 @@ export interface JobRequest {
   local_only: boolean;
   slots: BlueprintSlot[];
   max_repositories: number | null;
+  idempotency_key?: string | null;
 }
 
 export interface JobCreated {
@@ -122,6 +123,9 @@ export interface Candidate {
   dependencies?: DependencyItem[];
   license?: string | null;
   language?: string | null;
+  analysis_mode?: "ast" | "text_inspection" | "mixed" | null;
+  summary?: string | null;
+  adaptation_ideas?: string[];
 }
 
 export interface Discovery {
@@ -251,6 +255,7 @@ export interface EvidenceReport {
   open_questions?: string[];
   review_cases?: string[];
   metrics?: CostMetrics | null;
+  ai_synthesis?: string | null;
 }
 
 export interface IllustrativeExamplePayload {
@@ -317,4 +322,87 @@ export interface DerivedPlan {
   chosenByRole: Record<string, string[]>;
   coverage: DerivedCoverageItem[];
   steps: DerivedStep[];
+}
+
+export type InputFormatHint = "auto" | "text" | "markdown" | "json" | "mermaid" | "repo_url";
+
+export interface ParseInputRequest {
+  content: string;
+  filename?: string | null;
+  format_hint?: InputFormatHint;
+  local_only?: boolean;
+}
+
+export interface ParsedInputResponse {
+  detected_format: "text" | "markdown" | "json" | "mermaid" | "repo_url";
+  query: string;
+  required: string[];
+  preferred: string[];
+  stack: string[];
+  modules: string[];
+  repositories: string[];
+  data_flow: string;
+  slots: BlueprintSlot[];
+  edges: Array<{ from: string; to: string; label: string }>;
+  clarifying_questions: string[];
+  warnings: string[];
+}
+
+export interface ScoutQuery {
+  scope: string;
+  kind: "domain_repo" | "code_signature" | "relaxed_fallback";
+  query: string;
+  rationale: string;
+}
+
+export interface ScoutLead {
+  repository: string;
+  url: string;
+  description: string;
+  language: string | null;
+  stars: number;
+  license: string | null;
+  role_scope: string;
+  match_reason: string;
+  query_used: string;
+  source: "github_repo_search" | "github_code_search";
+  verified: false;
+}
+
+export interface ScoutResponse {
+  leads: ScoutLead[];
+  queries_run: ScoutQuery[];
+  clarifying_questions: string[];
+  limitations: string[];
+  github_requests: number;
+  duration_ms: number;
+}
+
+export interface IndexSearchHit {
+  repo: string;
+  commit_sha: string;
+  path: string;
+  symbols: string[];
+  line_number: number;
+  snippet: string;
+  permalink: string | null;
+}
+
+export interface IndexSearchResponse {
+  query: string;
+  repo_filter: string | null;
+  indexed_files_total: number;
+  hits: IndexSearchHit[];
+  engine: "sqlite_fts5" | "sqlite_like_fallback";
+}
+
+export interface SwapImpact {
+  role: string;
+  currentId: string;
+  alternativeId: string;
+  currentScore: string;
+  alternativeScore: string;
+  lostSupported: Array<{ requirement_id: string; text: string; reason: string }>;
+  gainedSupported: Array<{ requirement_id: string; text: string; reason: string }>;
+  interfaceNotes: string[];
 }

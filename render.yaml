@@ -1,0 +1,48 @@
+# Render Blueprint for Evaloryx (Backend API + Static Frontend)
+# Deploy: Push to GitHub -> Render Dashboard -> New -> Blueprint -> select SPSQZ/Evaloryx
+#
+# Secrets (never committed): Render will prompt for GITHUB_TOKEN, GEMINI_API_KEY,
+# and VITE_API_BASE_URL (paste the deployed backend's full https://...onrender.com URL).
+
+services:
+  - type: web
+    name: evaloryx-backend
+    runtime: python
+    plan: free
+    rootDir: 1_backend
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.7
+      - key: APP_ENV
+        value: production
+      - key: LLM_PROVIDER
+        value: auto
+      - key: LLM_MODEL
+        value: gemini-3.1-flash-lite
+      - key: DATABASE_PATH
+        value: data/evaloryx.db
+      # Tighten to https://<your-frontend>.onrender.com once the static site URL is created
+      - key: CORS_ORIGINS
+        value: "*"
+      - key: GITHUB_TOKEN
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+
+  - type: web
+    name: evaloryx-frontend
+    runtime: static
+    rootDir: 2_frontend
+    buildCommand: npm ci && npm run build
+    staticPublishPath: dist
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    envVars:
+      # Full URL of the backend service, e.g. https://evaloryx-backend.onrender.com
+      - key: VITE_API_BASE_URL
+        sync: false

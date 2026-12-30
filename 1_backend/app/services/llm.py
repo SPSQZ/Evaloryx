@@ -12,7 +12,7 @@ from app.core.security import wrap_untrusted_text
 
 
 class LLMRequirementSuggestion(BaseModel):
-    id: str
+    id: str = ""
     scope: str = "all"
     text: str
     priority: str = "required"
@@ -40,6 +40,56 @@ class LLMCandidateEvaluation(BaseModel):
     adaptation_ideas: list[str] = Field(default_factory=list)
 
 
+class LLMNormalizedInput(BaseModel):
+    query: str = ""
+    required: list[str] = Field(default_factory=list)
+    preferred: list[str] = Field(default_factory=list)
+    stack: list[str] = Field(default_factory=list)
+    target_extensions: list[str] = Field(default_factory=list)
+    code_terms: list[str] = Field(default_factory=list)
+    clarifying_questions: list[str] = Field(default_factory=list)
+
+
+class LLMScoutQueryItem(BaseModel):
+    scope: str = "all"
+    kind: str = "domain_repo"  # domain_repo | code_signature | relaxed_fallback
+    query: str
+    rationale: str = ""
+
+
+class LLMScoutPlan(BaseModel):
+    queries: list[LLMScoutQueryItem] = Field(default_factory=list)
+    target_extensions: list[str] = Field(default_factory=list)
+    code_terms: list[str] = Field(default_factory=list)
+    inferred_language: str | None = None
+
+
+class LLMFileSelection(BaseModel):
+    paths: list[str] = Field(default_factory=list)
+    code_terms: list[str] = Field(default_factory=list)
+
+
+class LLMComparisonSynthesis(BaseModel):
+    synthesis: str = ""
+
+
+def _strip_json_fences(raw: str) -> str:
+    txt = raw.strip()
+    if txt.startswith("```"):
+        lines = txt.splitlines()
+        if lines and lines[0].startswith("```"):
+            lines = lines[1:]
+        if lines and lines[-1].strip() == "```":
+            lines = lines[:-1]
+        return "\n".join(lines).strip()
+    return txt
+
+
+def _is_loopback_url(url: str) -> bool:
+    low = (url or "").strip().lower()
+    return low.startswith(("http://localhost", "http://127.0.0.1", "https://localhost", "https://127.0.0.1"))
+
+
 class LLMTransport(Protocol):
     async def generate_json(self, system_prompt: str, user_prompt: str) -> str: ...
 
@@ -58,6 +108,7 @@ class ConfigurableLLMClient:
         self._transport = transport
         self.calls_made = 0
         self.provider_name: str | None = None
+        self.last_error: str | None = None
         self._init_provider()
 
     def _init_provider(self) -> None:
@@ -85,6 +136,9 @@ class ConfigurableLLMClient:
 
     def status(self, local_only: bool = False) -> LLMStatus:
         if local_only:
+            # Allow explicitly local loopback OpenAI-compatible endpoints (e.g., Ollama)
+            if self.provider_name == "openai" and _is_loopback_url(settings.llm_base_url):
+                return LLMStatus(available=True, provider="openai-local", reason="Local loopback endpoint")
             return LLMStatus(
                 available=False,
                 provider=None,
@@ -109,18 +163,38 @@ class ConfigurableLLMClient:
 
         if self.provider_name == "gemini":
             from google import genai  # type: ignore
+            from google.genai import types  # type: ignore
 
             api_key = settings.gemini_api_key or settings.llm_api_key
-            model = settings.llm_model or "gemini-2.5-flash"
-            client = genai.Client(api_key=api_key)
+            preferred = settings.llm_model or "gemini-3.1-flash-lite"
+            model_chain = list(
+                dict.fromkeys([preferred, "gemini-3.5-flash-lite", "gemini-3-flash-preview"])
+            )
+            client = genai.Client(
+                api_key=api_key,
+                http_options=types.HttpOptions(timeout=12000),
+            )
 
             def _run_gemini() -> str:
-                resp = client.models.generate_content(
-                    model=model,
-                    contents=f"{system_prompt}\n\n{clipped_user}",
-                    config={"response_mime_type": "application/json", "temperature": 0.1},
-                )
-                return resp.text or "{}"
+                last_exc: Exception | None = None
+                for model_name in model_chain:
+                    try:
+                        resp = client.models.generate_content(
+                            model=model_name,
+                            contents=f"{system_prompt}\n\n{clipped_user}",
+                            config={"response_mime_type": "application/json", "temperature": 0.1},
+                        )
+                        return resp.text or "{}"
+                    except Exception as exc:
+                        last_exc = exc
+                        msg = str(exc).upper()
+                        # Retry next model on transient overload (503/timeout) or retired model (404)
+                        if any(code in msg for code in ("503", "UNAVAILABLE", "404", "NOT_FOUND", "TIMEOUT", "DEADLINE")):
+                            continue
+                        raise
+                if last_exc is not None:
+                    raise last_exc
+                return "{}"
 
             self.calls_made += 1
             return await asyncio.wait_for(
@@ -188,16 +262,181 @@ class ConfigurableLLMClient:
         )
         for attempt in range(2):
             try:
-                raw = await self._call_provider(system_prompt, user_prompt)
+                raw = _strip_json_fences(await self._call_provider(system_prompt, user_prompt))
                 parsed = LLMRequirementPlan.model_validate_json(raw)
                 parsed.search_terms = [
                     str(t).strip()[:60] for t in parsed.search_terms if str(t).strip()
                 ][:10]
                 return parsed
-            except Exception:
+            except Exception as exc:
+                self.last_error = f"decompose_requirements: {type(exc).__name__} ({str(exc)[:100]})"
                 if attempt == 1:
                     return None
         return None
+
+    async def normalize_input(
+        self,
+        *,
+        raw_content: str,
+        filename: str | None = None,
+        deterministic_summary: dict[str, Any],
+        local_only: bool = False,
+    ) -> LLMNormalizedInput | None:
+        """Layer-1 Fin: arrange any raw README, design doc, or note into clean search inputs."""
+        if not self.status(local_only=local_only).available:
+            return None
+
+        system_prompt = (
+            "You are Evaloryx's input normalizer (compact, low-token). "
+            "Turn the developer's raw text/README/design doc into clean GitHub code-search inputs. "
+            "Ignore marketing badges, HTML tags, and filler words. "
+            "Return strictly JSON: "
+            "{query: str (1-2 sharp sentences summarizing what to find/build), "
+            "required: [str] (0-6 concrete testable requirements), "
+            "preferred: [str] (0-4 trade-off preferences), "
+            "stack: [str] (languages/frameworks mentioned or implied), "
+            "target_extensions: [str] (file extensions like '.py', '.cs', '.rs', '.cpp', '.ts', '.go'), "
+            "code_terms: [str] (4-8 concrete code identifiers/keywords for ANY language), "
+            "clarifying_questions: [str] (0-2 short questions if vague)}."
+        )
+        user_prompt = json.dumps(
+            {
+                "filename": filename or "",
+                "raw_excerpt": raw_content[:6000],
+                "deterministic_draft": deterministic_summary,
+            },
+            ensure_ascii=True,
+        )
+        try:
+            raw = _strip_json_fences(await self._call_provider(system_prompt, user_prompt))
+            parsed = LLMNormalizedInput.model_validate_json(raw)
+            parsed.target_extensions = [
+                ext if ext.startswith(".") else f".{ext}"
+                for ext in (e.strip().lower() for e in parsed.target_extensions if e.strip())
+            ][:8]
+            return parsed
+        except Exception as exc:
+            self.last_error = f"normalize_input: {type(exc).__name__} ({str(exc)[:80]})"
+            return None
+
+    async def plan_scout_queries(
+        self,
+        *,
+        query: str,
+        required: list[str],
+        stack: list[str],
+        slot_labels: list[str],
+        local_only: bool = False,
+    ) -> LLMScoutPlan | None:
+        """Layer-2 Fin: turn any project brief (even messy READMEs) into sharp GitHub queries."""
+        if not self.status(local_only=local_only).available:
+            return None
+
+        system_prompt = (
+            "You are Evaloryx's GitHub discovery planner. "
+            "Convert the user's goal into 3-4 SHORT, high-signal GitHub Search API queries (2-4 keywords each, no filler). "
+            "Works for ANY language (.py, .ts, .cs, .rs, .cpp, .swift, .dart, .go, .java, etc.). "
+            "Include: (1) a concise domain_repo query using real GitHub repo keywords (never private project codenames alone), "
+            "(2) a relaxed_fallback query (optionally with 'in:readme' for README concepts), and "
+            "(3) a code_signature query with realistic class/API/method tokens likely inside source code. "
+            "Return strictly JSON: "
+            "{queries: [{scope, kind, query, rationale}], target_extensions: [str], code_terms: [str], inferred_language: str|null}."
+        )
+        user_prompt = json.dumps(
+            {
+                "query": query[:1800],
+                "required": required[:8],
+                "stack": stack[:8],
+                "slots": slot_labels[:6],
+            },
+            ensure_ascii=True,
+        )
+        try:
+            raw = _strip_json_fences(await self._call_provider(system_prompt, user_prompt))
+            parsed = LLMScoutPlan.model_validate_json(raw)
+            parsed.target_extensions = [
+                ext if ext.startswith(".") else f".{ext}"
+                for ext in (e.strip().lower() for e in parsed.target_extensions if e.strip())
+            ][:8]
+            return parsed
+        except Exception as exc:
+            self.last_error = f"plan_scout_queries: {type(exc).__name__}"
+            return None
+
+    async def select_key_files(
+        self,
+        *,
+        query: str,
+        required: list[str],
+        tree_paths: list[str],
+        readme_excerpt: str,
+        code_terms: list[str],
+        max_pick: int = 12,
+        local_only: bool = False,
+    ) -> LLMFileSelection | None:
+        """Layer-2 Fin (low-token): choose the best existing file paths from repo tree paths only."""
+        if not self.status(local_only=local_only).available or not tree_paths:
+            return None
+
+        valid_paths = set(tree_paths)
+        system_prompt = (
+            "You are Evaloryx's repository file selector. "
+            "From ONLY the supplied 'tree_paths' list, pick the most relevant source/manifest files "
+            f"(up to {max_pick}) to verify the user's requirements. Works for ANY programming language. "
+            "Prefer core implementation files over tests/docs/assets. Never invent paths not in tree_paths. "
+            "Also return 4-8 exact code search terms/identifiers likely inside those files. "
+            "Respond strictly as JSON: {paths: [str], code_terms: [str]}."
+        )
+        user_prompt = json.dumps(
+            {
+                "query": query[:1000],
+                "required": required[:8],
+                "code_terms": code_terms[:10],
+                "readme_excerpt": readme_excerpt[:600],
+                "tree_paths": tree_paths[:260],
+            },
+            ensure_ascii=True,
+        )
+        try:
+            raw = _strip_json_fences(await self._call_provider(system_prompt, user_prompt))
+            parsed = LLMFileSelection.model_validate_json(raw)
+            parsed.paths = [p for p in parsed.paths if p in valid_paths][:max_pick]
+            parsed.code_terms = [t.strip()[:50] for t in parsed.code_terms if t.strip()][:10]
+            return parsed
+        except Exception as exc:
+            self.last_error = f"select_key_files: {type(exc).__name__}"
+            return None
+
+    async def synthesize_comparison(
+        self,
+        *,
+        query: str,
+        candidate_digests: list[dict[str, Any]],
+        local_only: bool = False,
+    ) -> str | None:
+        """Layer-3 Fin: write a concise, grounded cross-repo recommendation citing only real IDs."""
+        if not self.status(local_only=local_only).available or not candidate_digests:
+            return None
+
+        system_prompt = (
+            "You are Evaloryx's technical synthesis writer. "
+            "Using ONLY the verified candidate digests below, write a crisp 2-4 sentence recommendation "
+            "explaining which candidate fits best (or why none fully qualifies yet), key trade-offs "
+            "(license, required deps, async/features, unknowns), and the single smartest next step. "
+            "Cite candidate IDs (e.g., C1, C2) and source IDs already present in the digests. Never invent facts. "
+            "Respond strictly as JSON: {synthesis: str}."
+        )
+        user_prompt = json.dumps(
+            {"query": query[:1000], "candidates": candidate_digests[:5]},
+            ensure_ascii=True,
+        )
+        try:
+            raw = _strip_json_fences(await self._call_provider(system_prompt, user_prompt))
+            parsed = LLMComparisonSynthesis.model_validate_json(raw)
+            return parsed.synthesis.strip()[:900] or None
+        except Exception as exc:
+            self.last_error = f"synthesize_comparison: {type(exc).__name__}"
+            return None
 
     async def evaluate_candidate(
         self,
@@ -258,7 +497,7 @@ class ConfigurableLLMClient:
 
         for attempt in range(2):
             try:
-                raw = await self._call_provider(system_prompt, user_prompt)
+                raw = _strip_json_fences(await self._call_provider(system_prompt, user_prompt))
                 parsed = LLMCandidateEvaluation.model_validate_json(raw)
                 for v in parsed.verdicts:
                     v.cited_source_ids = [sid for sid in v.cited_source_ids if sid in valid_ids]
@@ -268,7 +507,8 @@ class ConfigurableLLMClient:
                         v.verdict = "unknown"
                         v.reason = f"{v.reason} (No valid cited source ID provided; marked unknown.)"
                 return parsed
-            except Exception:
+            except Exception as exc:
+                self.last_error = f"evaluate_candidate({candidate_id}): {type(exc).__name__}"
                 if attempt == 1:
                     return None
         return None

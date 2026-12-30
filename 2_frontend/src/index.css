@@ -1,49 +1,152 @@
 @import "tailwindcss";
 
 @theme {
-  --color-canvas: #0b1017;
-  --color-surface: #121a25;
-  --color-surface-elevated: #182231;
-  --color-line: #253247;
-  --color-line-strong: #354764;
-  --color-ink: #e8eef7;
-  --color-muted: #93a4bd;
-  --color-accent: #58a6ff;
-  --color-ok: #36c98e;
-  --color-warn: #f0b44c;
-  --color-bad: #f06565;
-  --color-unknown: #a79bf7;
-  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+  --color-canvas: #09090b;
+  --color-surface: #111115;
+  --color-surface-elevated: #18181f;
+  --color-line: rgba(255, 255, 255, 0.085);
+  --color-line-strong: rgba(255, 255, 255, 0.16);
+  --color-ink: #f4f4f6;
+  --color-muted: #9898a6;
+  --color-accent: #7c9aff;
+  --color-accent-cyan: #22d3ee;
+  --color-ok: #34d399;
+  --color-warn: #fbbf24;
+  --color-bad: #fb7185;
+  --color-unknown: #b4a5ff;
+  --font-sans: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
 @layer base {
+  html {
+    background-color: var(--color-canvas);
+    color-scheme: dark;
+  }
+
   body {
-    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    font-family: var(--font-sans);
     background-color: var(--color-canvas);
     color: var(--color-ink);
+    min-height: 100vh;
+    position: relative;
+    overflow-x: hidden;
+  }
+
+  /* Ambient Obsidian radial glow mesh (subtle Raycast-style depth) */
+  body::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: -1;
+    background:
+      radial-gradient(640px 380px at 14% 0%, rgba(124, 154, 255, 0.14), transparent 70%),
+      radial-gradient(560px 360px at 88% 4%, rgba(34, 211, 238, 0.09), transparent 72%),
+      radial-gradient(720px 420px at 50% 100%, rgba(139, 92, 246, 0.08), transparent 75%);
   }
 
   code, pre {
     font-family: var(--font-mono);
   }
+
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: rgba(255, 255, 255, 0.12);
+    border-radius: 9999px;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background: rgba(255, 255, 255, 0.22);
+  }
 }
 
+/* Frosted glass input */
 .input-control {
-  @apply w-full rounded-lg border border-line bg-canvas px-3 py-2 text-sm text-ink placeholder:text-muted/55 transition-colors focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20 disabled:cursor-not-allowed disabled:opacity-60;
+  @apply w-full rounded-xl border border-line bg-black/35 px-3.5 py-2.5 text-sm text-ink placeholder:text-muted/50 transition-all duration-150 focus:border-accent/60 focus:bg-black/50 focus:outline-none focus:ring-2 focus:ring-accent/20 disabled:cursor-not-allowed disabled:opacity-55;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.45);
 }
 
+/* Buttons */
 .btn {
-  @apply inline-flex items-center justify-center gap-1.5 rounded-lg border px-3.5 py-2 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50;
+  @apply inline-flex items-center justify-center gap-1.5 rounded-xl border px-3.5 py-2 text-sm font-medium transition-all duration-150 disabled:cursor-not-allowed disabled:opacity-45 cursor-pointer;
 }
 
 .btn-primary {
-  @apply border-accent bg-accent text-[#06101c] hover:brightness-110;
+  border-color: rgba(165, 188, 255, 0.45);
+  background: linear-gradient(135deg, #7c9aff 0%, #5b8cff 50%, #38bdf8 100%);
+  color: #07080d;
+  font-weight: 600;
+  box-shadow:
+    0 0 24px -6px rgba(124, 154, 255, 0.65),
+    inset 0 1px 0 rgba(255, 255, 255, 0.45);
+}
+
+.btn-primary:hover:not(:disabled) {
+  filter: brightness(1.08);
+  box-shadow:
+    0 0 30px -4px rgba(124, 154, 255, 0.8),
+    inset 0 1px 0 rgba(255, 255, 255, 0.55);
+  transform: translateY(-0.5px);
 }
 
 .btn-ghost {
-  @apply border-line bg-transparent text-ink hover:bg-surface-elevated hover:border-line-strong;
+  background: rgba(255, 255, 255, 0.035);
+  border-color: var(--color-line);
+  color: var(--color-ink);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
 }
 
+.btn-ghost:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.075);
+  border-color: var(--color-line-strong);
+}
+
+/* Matte Obsidian Glass Panel */
 .panel {
-  @apply rounded-xl border border-line bg-surface p-4 sm:p-5;
+  @apply rounded-2xl border border-line p-4 sm:p-5 backdrop-blur-xl;
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.048) 0%,
+    rgba(255, 255, 255, 0.018) 100%
+  );
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.09),
+    0 20px 50px -28px rgba(0, 0, 0, 0.9);
+}
+
+.panel-glow {
+  border-color: rgba(124, 154, 255, 0.28);
+  background: linear-gradient(
+    160deg,
+    rgba(124, 154, 255, 0.09) 0%,
+    rgba(17, 17, 21, 0.72) 48%,
+    rgba(34, 211, 238, 0.045) 100%
+  );
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 0 42px -18px rgba(124, 154, 255, 0.35),
+    0 24px 60px -28px rgba(0, 0, 0, 0.92);
+}
+
+.glass-pill {
+  @apply rounded-full border border-line backdrop-blur-xl;
+  background: rgba(255, 255, 255, 0.04);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+.glass-popover {
+  @apply rounded-2xl border border-line-strong backdrop-blur-2xl;
+  background: rgba(14, 14, 19, 0.92);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    0 24px 64px -12px rgba(0, 0, 0, 0.95);
 }

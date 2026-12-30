@@ -23,7 +23,7 @@ class Settings(BaseSettings):
     job_ttl_seconds: int = 3600
     max_active_jobs: int = 12
     database_path: str = "data/evaloryx.db"
-    analysis_version: str = "1.0.0"
+    analysis_version: str = "1.2.0"
 
     # Configurable AI reasoning (Gemini, OpenAI, or OpenAI-compatible)
     llm_provider: str = "auto"  # auto | gemini | openai | none

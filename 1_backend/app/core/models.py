@@ -107,6 +107,9 @@ class Candidate(BaseModel):
     dependencies: list[DependencyItem] = Field(default_factory=list)
     license: str | None = None
     language: str | None = None
+    analysis_mode: Literal["ast", "text_inspection", "mixed"] | None = None
+    summary: str | None = None
+    adaptation_ideas: list[str] = Field(default_factory=list)
 
 
 class Discovery(BaseModel):
@@ -238,6 +241,11 @@ class EvidenceReport(BaseModel):
     open_questions: list[str] = Field(default_factory=list)
     review_cases: list[str] = Field(default_factory=list)
     metrics: CostMetrics | None = None
+    ai_synthesis: str | None = None
+
+
+class JobCreated(BaseModel):
+    job_id: str
 
 
 class JobStatus(BaseModel):
@@ -253,3 +261,73 @@ class JobEvent(BaseModel):
     stage: str
     message: str
     scope: str | None = None
+
+
+class ParseInputRequest(BaseModel):
+    content: str = Field(min_length=1, max_length=120_000)
+    filename: str | None = Field(default=None, max_length=200)
+    format_hint: Literal["auto", "text", "markdown", "json", "mermaid", "repo_url"] = "auto"
+    local_only: bool = False
+
+
+class ParsedInputResponse(BaseModel):
+    detected_format: Literal["text", "markdown", "json", "mermaid", "repo_url"]
+    query: str
+    required: list[str] = Field(default_factory=list)
+    preferred: list[str] = Field(default_factory=list)
+    stack: list[str] = Field(default_factory=list)
+    modules: list[str] = Field(default_factory=list)
+    repositories: list[str] = Field(default_factory=list)
+    data_flow: str = ""
+    slots: list[BlueprintSlot] = Field(default_factory=list)
+    edges: list[dict[str, str]] = Field(default_factory=list)
+    clarifying_questions: list[str] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
+
+
+class ScoutQuery(BaseModel):
+    scope: str = "all"
+    kind: Literal["domain_repo", "code_signature", "relaxed_fallback"] = "domain_repo"
+    query: str
+    rationale: str
+
+
+class ScoutLead(BaseModel):
+    repository: str
+    url: str
+    description: str = ""
+    language: str | None = None
+    stars: int = 0
+    license: str | None = None
+    role_scope: str = "all"
+    match_reason: str
+    query_used: str
+    source: Literal["github_repo_search", "github_code_search"] = "github_repo_search"
+    verified: Literal[False] = False
+
+
+class ScoutResponse(BaseModel):
+    leads: list[ScoutLead] = Field(default_factory=list)
+    queries_run: list[ScoutQuery] = Field(default_factory=list)
+    clarifying_questions: list[str] = Field(default_factory=list)
+    limitations: list[str] = Field(default_factory=list)
+    github_requests: int = 0
+    duration_ms: int = 0
+
+
+class IndexSearchHit(BaseModel):
+    repo: str
+    commit_sha: str
+    path: str
+    symbols: list[str] = Field(default_factory=list)
+    line_number: int = Field(ge=1)
+    snippet: str
+    permalink: str | None = None
+
+
+class IndexSearchResponse(BaseModel):
+    query: str
+    repo_filter: str | None = None
+    indexed_files_total: int = 0
+    hits: list[IndexSearchHit] = Field(default_factory=list)
+    engine: Literal["sqlite_fts5", "sqlite_like_fallback"] = "sqlite_fts5"

@@ -76,6 +76,16 @@ class StorageBackend(ABC):
     @abstractmethod
     def invalidate_path(self, repo: str, path: str, new_content_hash: str | None = None) -> int: ...
 
+    @abstractmethod
+    def index_file(
+        self, repo: str, commit_sha: str, path: str, symbols: list[str], content: str
+    ) -> None: ...
+
+    @abstractmethod
+    def search_files(
+        self, query: str, repo: str | None = None, limit: int = 20
+    ) -> tuple[list[dict], int, str]: ...
+
 
 class SQLiteStorage(StorageBackend):
     """SQLite persistence for jobs, event streams, and revision-aware Knowledge Index."""
@@ -139,8 +149,34 @@ class SQLiteStorage(StorageBackend):
                     dependent_key TEXT NOT NULL,
                     PRIMARY KEY (dep_repo, dep_path, dependent_key)
                 );
+
+                CREATE TABLE IF NOT EXISTS indexed_files (
+                    repo TEXT NOT NULL,
+                    commit_sha TEXT NOT NULL,
+                    path TEXT NOT NULL,
+                    symbols_json TEXT NOT NULL,
+                    content TEXT NOT NULL,
+                    indexed_at TEXT NOT NULL,
+                    PRIMARY KEY (repo, commit_sha, path)
+                );
                 """
             )
+            self._has_fts5 = False
+            try:
+                self._conn.execute(
+                    """
+                    CREATE VIRTUAL TABLE IF NOT EXISTS file_fts USING fts5(
+                        repo,
+                        commit_sha UNINDEXED,
+                        path,
+                        symbols,
+                        content
+                    );
+                    """
+                )
+                self._has_fts5 = True
+            except sqlite3.OperationalError:
+                self._has_fts5 = False
 
     @staticmethod
     def make_cache_key(
@@ -336,3 +372,131 @@ class SQLiteStorage(StorageBackend):
                 (repo, path),
             )
             return deleted
+
+    def index_file(
+        self, repo: str, commit_sha: str, path: str, symbols: list[str], content: str
+    ) -> None:
+        """Persist a fetched file's text and parsed symbol names for fast offline word search."""
+        if not content:
+            return
+        now = _utc_now()
+        clean_syms = list(dict.fromkeys(s for s in symbols if s))[:120]
+        sym_json = json.dumps(clean_syms, ensure_ascii=True)
+        sym_text = " ".join(clean_syms)
+        clipped = content[:200_000]
+        with self._lock, self._conn:
+            self._conn.execute(
+                """
+                INSERT INTO indexed_files (repo, commit_sha, path, symbols_json, content, indexed_at)
+                VALUES (?, ?, ?, ?, ?, ?)
+                ON CONFLICT(repo, commit_sha, path) DO UPDATE SET
+                    symbols_json=excluded.symbols_json,
+                    content=excluded.content,
+                    indexed_at=excluded.indexed_at
+                """,
+                (repo, commit_sha, path, sym_json, clipped, now),
+            )
+            if self._has_fts5:
+                self._conn.execute(
+                    "DELETE FROM file_fts WHERE repo = ? AND commit_sha = ? AND path = ?",
+                    (repo, commit_sha, path),
+                )
+                self._conn.execute(
+                    "INSERT INTO file_fts (repo, commit_sha, path, symbols, content) VALUES (?, ?, ?, ?, ?)",
+                    (repo, commit_sha, path, sym_text, clipped),
+                )
+
+    @staticmethod
+    def _extract_hit_line(content: str, needle_terms: list[str]) -> tuple[int, str]:
+        lines = content.splitlines()
+        if not lines:
+            return 1, ""
+        lowered_terms = [t.lower() for t in needle_terms if t]
+        for idx, line in enumerate(lines, 1):
+            llow = line.lower()
+            if any(t in llow for t in lowered_terms):
+                return idx, line.strip()[:220]
+        return 1, lines[0].strip()[:220]
+
+    def search_files(
+        self, query: str, repo: str | None = None, limit: int = 20
+    ) -> tuple[list[dict], int, str]:
+        """Search every indexed word/symbol offline via SQLite FTS5 (or LIKE fallback)."""
+        import re
+
+        safe_limit = max(1, min(limit, 50))
+        terms = [t for t in re.findall(r"[A-Za-z0-9_]+", query) if len(t) >= 2][:6]
+        with self._lock:
+            total = int(
+                self._conn.execute("SELECT COUNT(*) FROM indexed_files").fetchone()[0]
+            )
+            if not terms:
+                return [], total, ("sqlite_fts5" if self._has_fts5 else "sqlite_like_fallback")
+
+            hits: list[dict] = []
+            engine = "sqlite_fts5" if self._has_fts5 else "sqlite_like_fallback"
+
+            if self._has_fts5:
+                # Quote tokens for FTS5 safety so punctuation/keywords never raise syntax errors
+                match_expr = " AND ".join(f'"{t}"*' for t in terms)
+                if repo:
+                    rows = self._conn.execute(
+                        """
+                        SELECT f.repo, f.commit_sha, f.path, i.symbols_json, i.content
+                        FROM file_fts f
+                        JOIN indexed_files i
+                          ON i.repo = f.repo AND i.commit_sha = f.commit_sha AND i.path = f.path
+                        WHERE file_fts MATCH ? AND lower(f.repo) = lower(?)
+                        LIMIT ?
+                        """,
+                        (match_expr, repo.strip(), safe_limit),
+                    ).fetchall()
+                else:
+                    rows = self._conn.execute(
+                        """
+                        SELECT f.repo, f.commit_sha, f.path, i.symbols_json, i.content
+                        FROM file_fts f
+                        JOIN indexed_files i
+                          ON i.repo = f.repo AND i.commit_sha = f.commit_sha AND i.path = f.path
+                        WHERE file_fts MATCH ?
+                        LIMIT ?
+                        """,
+                        (match_expr, safe_limit),
+                    ).fetchall()
+            else:
+                pattern = f"%{terms[0]}%"
+                if repo:
+                    rows = self._conn.execute(
+                        """
+                        SELECT repo, commit_sha, path, symbols_json, content
+                        FROM indexed_files
+                        WHERE (lower(content) LIKE lower(?) OR lower(symbols_json) LIKE lower(?) OR lower(path) LIKE lower(?))
+                          AND lower(repo) = lower(?)
+                        LIMIT ?
+                        """,
+                        (pattern, pattern, pattern, repo.strip(), safe_limit),
+                    ).fetchall()
+                else:
+                    rows = self._conn.execute(
+                        """
+                        SELECT repo, commit_sha, path, symbols_json, content
+                        FROM indexed_files
+                        WHERE lower(content) LIKE lower(?) OR lower(symbols_json) LIKE lower(?) OR lower(path) LIKE lower(?)
+                        LIMIT ?
+                        """,
+                        (pattern, pattern, pattern, safe_limit),
+                    ).fetchall()
+
+            for r in rows:
+                line_no, snippet = self._extract_hit_line(r["content"], terms)
+                hits.append(
+                    {
+                        "repo": r["repo"],
+                        "commit_sha": r["commit_sha"],
+                        "path": r["path"],
+                        "symbols": json.loads(r["symbols_json"]),
+                        "line_number": line_no,
+                        "snippet": snippet,
+                    }
+                )
+            return hits, total, engine

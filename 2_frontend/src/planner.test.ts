@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { exportReportMarkdown } from "./exportReport";
 import {
+  computeSwapImpacts,
   derivePlan,
   extractTargetModules,
   getEdgeBetweenSlots,
@@ -246,5 +248,33 @@ describe("flow helpers & link safety", () => {
     });
     expect(serializeFlowSummary(merged)).toContain("extract (1_backend/analysis/spans.py)");
     expect(extractTargetModules(merged)).toEqual(["1_backend/"]);
+  });
+
+  it("computes counterfactual swap impacts between B and E and exports clean markdown", () => {
+    const report = citationReport();
+    report.discoveries = [
+      { kind: "contradiction", candidate_id: "A", reason: "Uploads source", sources: ["A2", "A3"] },
+      { kind: "hidden", candidate_id: "B", reason: "Undocumented decorator spans", sources: ["B2"] },
+    ];
+    const slots = [makeSlot({ scope: "extract" }), makeSlot({ id: "slot-link", scope: "link" })];
+    const plan = derivePlan(report, {
+      weights: { P1: 2, P2: 1 },
+      promotedToRequired: new Set(),
+      slots,
+    });
+
+    const impacts = computeSwapImpacts(report, plan, slots);
+    expect(impacts).toHaveLength(1);
+    expect(impacts[0].currentId).toBe("B");
+    expect(impacts[0].alternativeId).toBe("E");
+    expect(impacts[0].lostSupported.map((x) => x.requirement_id)).toEqual(["P1"]);
+    expect(impacts[0].interfaceNotes[0]).toContain("unverified");
+
+    const md = exportReportMarkdown("Add source citations", report, plan);
+    expect(md).toContain("## Decision Summary");
+    expect(md).toContain("CONTRADICTED (A)");
+    expect(md).toContain("HIDDEN GEM (B)");
+    expect(md).toContain("`missing`");
+    expect(md).not.toContain("https://github.com/example/");
   });
 });

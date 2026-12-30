@@ -25,7 +25,9 @@
             "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/JobCreated"
+                }
               }
             }
           },
@@ -62,7 +64,9 @@
             "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/JobStatus"
+                }
               }
             }
           },
@@ -169,7 +173,9 @@
             "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/EvidenceReport"
+                }
               }
             }
           },
@@ -203,6 +209,155 @@
         }
       }
     },
+    "/inputs/parse": {
+      "post": {
+        "summary": "Parse Input Endpoint",
+        "description": "Normalize text, Markdown/Mermaid, JSON/graphs, or GitHub URLs (with optional low-token AI refinement).",
+        "operationId": "parse_input_endpoint_inputs_parse_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ParseInputRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ParsedInputResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/scout": {
+      "post": {
+        "summary": "Scout Repositories",
+        "description": "Stage-1 Fast Scout returning honest unverified candidate leads with context-scoped queries.",
+        "operationId": "scout_repositories_scout_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JobRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScoutResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/index/search": {
+      "get": {
+        "summary": "Search Indexed Files",
+        "description": "Search every word and symbol across previously inspected repository files offline (SQLite FTS5).",
+        "operationId": "search_indexed_files_index_search_get",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 2,
+              "maxLength": 200,
+              "title": "Q"
+            }
+          },
+          {
+            "name": "repo",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Repo"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 50,
+              "minimum": 1,
+              "default": 20,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IndexSearchResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/demo/citation-case-study": {
       "post": {
         "summary": "Run Citation Demo",
@@ -213,7 +368,9 @@
             "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/EvidenceReport"
+                }
               }
             }
           }
@@ -271,6 +428,97 @@
   },
   "components": {
     "schemas": {
+      "ArchitectureNode": {
+        "properties": {
+          "scope": {
+            "type": "string",
+            "title": "Scope"
+          },
+          "role_label": {
+            "type": "string",
+            "title": "Role Label"
+          },
+          "origin": {
+            "type": "string",
+            "enum": [
+              "user_slot",
+              "suggested_by_evaloryx"
+            ],
+            "title": "Origin"
+          },
+          "target_path": {
+            "type": "string",
+            "title": "Target Path"
+          },
+          "path_status": {
+            "type": "string",
+            "enum": [
+              "existing_file",
+              "proposed_file"
+            ],
+            "title": "Path Status"
+          },
+          "selected_candidate_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Selected Candidate Id"
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "reuse",
+              "adapt",
+              "build",
+              "review"
+            ],
+            "title": "Action"
+          },
+          "inputs": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Inputs"
+          },
+          "consumers": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Consumers"
+          },
+          "boundary_changes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Boundary Changes"
+          },
+          "sources": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Sources"
+          }
+        },
+        "type": "object",
+        "required": [
+          "scope",
+          "role_label",
+          "origin",
+          "target_path",
+          "path_status",
+          "action"
+        ],
+        "title": "ArchitectureNode"
+      },
       "BlueprintSlot": {
         "properties": {
           "id": {
@@ -344,6 +592,735 @@
         "title": "BlueprintSlot",
         "description": "Optional Unified Flow & Plan slot supplied by the frontend."
       },
+      "BuildVsReuseOption": {
+        "properties": {
+          "scope": {
+            "type": "string",
+            "title": "Scope"
+          },
+          "candidate_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Candidate Id"
+          },
+          "recommendation": {
+            "type": "string",
+            "enum": [
+              "reuse",
+              "adapt",
+              "build",
+              "reject",
+              "needs_evidence"
+            ],
+            "title": "Recommendation"
+          },
+          "reuse_changes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Reuse Changes"
+          },
+          "custom_alternative": {
+            "type": "string",
+            "title": "Custom Alternative"
+          },
+          "dependencies": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Dependencies"
+          },
+          "maintenance_notes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Maintenance Notes"
+          },
+          "sources": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Sources"
+          }
+        },
+        "type": "object",
+        "required": [
+          "scope",
+          "recommendation",
+          "custom_alternative"
+        ],
+        "title": "BuildVsReuseOption"
+      },
+      "Candidate": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "scope": {
+            "type": "string",
+            "title": "Scope"
+          },
+          "repository": {
+            "type": "string",
+            "title": "Repository"
+          },
+          "commit": {
+            "type": "string",
+            "title": "Commit"
+          },
+          "entry": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CandidateEntry"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "findings": {
+            "items": {
+              "$ref": "#/components/schemas/CandidateFinding"
+            },
+            "type": "array",
+            "title": "Findings"
+          },
+          "complexity": {
+            "type": "string",
+            "title": "Complexity",
+            "default": "Unknown from inspected source."
+          },
+          "caveats": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Caveats"
+          },
+          "dependencies": {
+            "items": {
+              "$ref": "#/components/schemas/DependencyItem"
+            },
+            "type": "array",
+            "title": "Dependencies"
+          },
+          "license": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "License"
+          },
+          "language": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Language"
+          },
+          "analysis_mode": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "ast",
+                  "text_inspection",
+                  "mixed"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Analysis Mode"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Summary"
+          },
+          "adaptation_ideas": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Adaptation Ideas"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "scope",
+          "repository",
+          "commit"
+        ],
+        "title": "Candidate"
+      },
+      "CandidateEntry": {
+        "properties": {
+          "path": {
+            "type": "string",
+            "title": "Path"
+          },
+          "symbol": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Symbol"
+          }
+        },
+        "type": "object",
+        "required": [
+          "path"
+        ],
+        "title": "CandidateEntry"
+      },
+      "CandidateFinding": {
+        "properties": {
+          "requirement_id": {
+            "type": "string",
+            "title": "Requirement Id"
+          },
+          "verdict": {
+            "type": "string",
+            "enum": [
+              "supported",
+              "contradicted",
+              "unknown"
+            ],
+            "title": "Verdict"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          },
+          "sources": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Sources"
+          },
+          "evidence_type": {
+            "type": "string",
+            "enum": [
+              "observation",
+              "inference",
+              "unknown"
+            ],
+            "title": "Evidence Type",
+            "default": "observation"
+          }
+        },
+        "type": "object",
+        "required": [
+          "requirement_id",
+          "verdict",
+          "reason"
+        ],
+        "title": "CandidateFinding"
+      },
+      "CostMetrics": {
+        "properties": {
+          "duration_ms": {
+            "type": "integer",
+            "title": "Duration Ms",
+            "default": 0
+          },
+          "github_requests": {
+            "type": "integer",
+            "title": "Github Requests",
+            "default": 0
+          },
+          "files_inspected": {
+            "type": "integer",
+            "title": "Files Inspected",
+            "default": 0
+          },
+          "llm_calls": {
+            "type": "integer",
+            "title": "Llm Calls",
+            "default": 0
+          },
+          "cache_hits": {
+            "type": "integer",
+            "title": "Cache Hits",
+            "default": 0
+          },
+          "local_only": {
+            "type": "boolean",
+            "title": "Local Only",
+            "default": false
+          },
+          "ai_provider": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ai Provider"
+          }
+        },
+        "type": "object",
+        "title": "CostMetrics"
+      },
+      "CoverageEvidence": {
+        "properties": {
+          "inspected": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Inspected"
+          },
+          "unresolved": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Unresolved"
+          },
+          "stop_reason": {
+            "type": "string",
+            "title": "Stop Reason"
+          },
+          "inspected_paths": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Inspected Paths"
+          },
+          "search_queries": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Search Queries"
+          }
+        },
+        "type": "object",
+        "required": [
+          "stop_reason"
+        ],
+        "title": "CoverageEvidence"
+      },
+      "DependencyItem": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "stdlib",
+              "required",
+              "optional",
+              "unknown"
+            ],
+            "title": "Kind"
+          },
+          "version_spec": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version Spec"
+          },
+          "manifest": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Manifest"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "kind"
+        ],
+        "title": "DependencyItem"
+      },
+      "DependencyRiskSummary": {
+        "properties": {
+          "candidate_id": {
+            "type": "string",
+            "title": "Candidate Id"
+          },
+          "repository": {
+            "type": "string",
+            "title": "Repository"
+          },
+          "required_dependencies": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Required Dependencies"
+          },
+          "optional_dependencies": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Optional Dependencies"
+          },
+          "stdlib_only": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stdlib Only"
+          },
+          "license_evidence": {
+            "type": "string",
+            "title": "License Evidence"
+          },
+          "conflicts": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Conflicts"
+          },
+          "unknowns": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Unknowns"
+          },
+          "maintenance_notes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Maintenance Notes"
+          },
+          "sources": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Sources"
+          }
+        },
+        "type": "object",
+        "required": [
+          "candidate_id",
+          "repository",
+          "license_evidence"
+        ],
+        "title": "DependencyRiskSummary"
+      },
+      "Discovery": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "hidden",
+              "contradiction"
+            ],
+            "title": "Kind"
+          },
+          "candidate_id": {
+            "type": "string",
+            "title": "Candidate Id"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          },
+          "sources": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Sources"
+          },
+          "symbol": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Symbol"
+          },
+          "visibility": {
+            "type": "string",
+            "enum": [
+              "public",
+              "internal",
+              "unknown"
+            ],
+            "title": "Visibility",
+            "default": "unknown"
+          },
+          "call_path": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Call Path"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "candidate_id",
+          "reason",
+          "sources"
+        ],
+        "title": "Discovery"
+      },
+      "EvidenceReport": {
+        "properties": {
+          "requirements": {
+            "items": {
+              "$ref": "#/components/schemas/Requirement"
+            },
+            "type": "array",
+            "title": "Requirements"
+          },
+          "candidates": {
+            "items": {
+              "$ref": "#/components/schemas/Candidate"
+            },
+            "type": "array",
+            "title": "Candidates"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/SourceRecord"
+            },
+            "type": "array",
+            "title": "Sources"
+          },
+          "discoveries": {
+            "items": {
+              "$ref": "#/components/schemas/Discovery"
+            },
+            "type": "array",
+            "title": "Discoveries"
+          },
+          "interfaces": {
+            "items": {
+              "$ref": "#/components/schemas/InterfaceConnection"
+            },
+            "type": "array",
+            "title": "Interfaces"
+          },
+          "coverage": {
+            "$ref": "#/components/schemas/CoverageEvidence"
+          },
+          "limitations": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Limitations"
+          },
+          "illustrative": {
+            "type": "boolean",
+            "title": "Illustrative",
+            "default": false
+          },
+          "build_vs_reuse": {
+            "items": {
+              "$ref": "#/components/schemas/BuildVsReuseOption"
+            },
+            "type": "array",
+            "title": "Build Vs Reuse"
+          },
+          "feature_gaps": {
+            "items": {
+              "$ref": "#/components/schemas/FeatureGapItem"
+            },
+            "type": "array",
+            "title": "Feature Gaps"
+          },
+          "performance": {
+            "items": {
+              "$ref": "#/components/schemas/PerformanceComparison"
+            },
+            "type": "array",
+            "title": "Performance"
+          },
+          "dependency_risks": {
+            "items": {
+              "$ref": "#/components/schemas/DependencyRiskSummary"
+            },
+            "type": "array",
+            "title": "Dependency Risks"
+          },
+          "architecture_map": {
+            "items": {
+              "$ref": "#/components/schemas/ArchitectureNode"
+            },
+            "type": "array",
+            "title": "Architecture Map"
+          },
+          "proposed_steps": {
+            "items": {
+              "$ref": "#/components/schemas/ProposedStep"
+            },
+            "type": "array",
+            "title": "Proposed Steps"
+          },
+          "open_questions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Open Questions"
+          },
+          "review_cases": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Review Cases"
+          },
+          "metrics": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CostMetrics"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ai_synthesis": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ai Synthesis"
+          }
+        },
+        "type": "object",
+        "required": [
+          "requirements",
+          "candidates",
+          "sources",
+          "discoveries",
+          "interfaces",
+          "coverage"
+        ],
+        "title": "EvidenceReport"
+      },
+      "FeatureGapItem": {
+        "properties": {
+          "requirement_id": {
+            "type": "string",
+            "title": "Requirement Id"
+          },
+          "scope": {
+            "type": "string",
+            "title": "Scope"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "full",
+              "partial",
+              "missing",
+              "unknown"
+            ],
+            "title": "Status"
+          },
+          "summary": {
+            "type": "string",
+            "title": "Summary"
+          },
+          "next_action": {
+            "type": "string",
+            "title": "Next Action"
+          },
+          "sources": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Sources"
+          }
+        },
+        "type": "object",
+        "required": [
+          "requirement_id",
+          "scope",
+          "status",
+          "summary",
+          "next_action"
+        ],
+        "title": "FeatureGapItem"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -356,6 +1333,174 @@
         },
         "type": "object",
         "title": "HTTPValidationError"
+      },
+      "IndexSearchHit": {
+        "properties": {
+          "repo": {
+            "type": "string",
+            "title": "Repo"
+          },
+          "commit_sha": {
+            "type": "string",
+            "title": "Commit Sha"
+          },
+          "path": {
+            "type": "string",
+            "title": "Path"
+          },
+          "symbols": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Symbols"
+          },
+          "line_number": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Line Number"
+          },
+          "snippet": {
+            "type": "string",
+            "title": "Snippet"
+          },
+          "permalink": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Permalink"
+          }
+        },
+        "type": "object",
+        "required": [
+          "repo",
+          "commit_sha",
+          "path",
+          "line_number",
+          "snippet"
+        ],
+        "title": "IndexSearchHit"
+      },
+      "IndexSearchResponse": {
+        "properties": {
+          "query": {
+            "type": "string",
+            "title": "Query"
+          },
+          "repo_filter": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repo Filter"
+          },
+          "indexed_files_total": {
+            "type": "integer",
+            "title": "Indexed Files Total",
+            "default": 0
+          },
+          "hits": {
+            "items": {
+              "$ref": "#/components/schemas/IndexSearchHit"
+            },
+            "type": "array",
+            "title": "Hits"
+          },
+          "engine": {
+            "type": "string",
+            "enum": [
+              "sqlite_fts5",
+              "sqlite_like_fallback"
+            ],
+            "title": "Engine",
+            "default": "sqlite_fts5"
+          }
+        },
+        "type": "object",
+        "required": [
+          "query"
+        ],
+        "title": "IndexSearchResponse"
+      },
+      "InterfaceConnection": {
+        "properties": {
+          "from": {
+            "type": "string",
+            "title": "From"
+          },
+          "to": {
+            "type": "string",
+            "title": "To"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "direct",
+              "adapter",
+              "conflict",
+              "unknown"
+            ],
+            "title": "State"
+          },
+          "output": {
+            "type": "string",
+            "title": "Output"
+          },
+          "input": {
+            "type": "string",
+            "title": "Input"
+          },
+          "change": {
+            "type": "string",
+            "title": "Change"
+          },
+          "sources": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Sources"
+          },
+          "risks": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Risks"
+          }
+        },
+        "type": "object",
+        "required": [
+          "from",
+          "to",
+          "state",
+          "output",
+          "input",
+          "change"
+        ],
+        "title": "InterfaceConnection"
+      },
+      "JobCreated": {
+        "properties": {
+          "job_id": {
+            "type": "string",
+            "title": "Job Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "job_id"
+        ],
+        "title": "JobCreated"
       },
       "JobRequest": {
         "properties": {
@@ -416,6 +1561,19 @@
               }
             ],
             "title": "Max Repositories"
+          },
+          "idempotency_key": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Idempotency Key",
+            "description": "Optional deduplication key to reuse an existing active/recent job."
           }
         },
         "type": "object",
@@ -423,6 +1581,269 @@
           "query"
         ],
         "title": "JobRequest"
+      },
+      "JobStatus": {
+        "properties": {
+          "job_id": {
+            "type": "string",
+            "title": "Job Id"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "active",
+              "complete",
+              "failed"
+            ],
+            "title": "Status"
+          },
+          "stage": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "discover",
+                  "inspect",
+                  "analyze",
+                  "report"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stage"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          }
+        },
+        "type": "object",
+        "required": [
+          "job_id",
+          "status"
+        ],
+        "title": "JobStatus"
+      },
+      "ParseInputRequest": {
+        "properties": {
+          "content": {
+            "type": "string",
+            "maxLength": 120000,
+            "minLength": 1,
+            "title": "Content"
+          },
+          "filename": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Filename"
+          },
+          "format_hint": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "text",
+              "markdown",
+              "json",
+              "mermaid",
+              "repo_url"
+            ],
+            "title": "Format Hint",
+            "default": "auto"
+          },
+          "local_only": {
+            "type": "boolean",
+            "title": "Local Only",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "content"
+        ],
+        "title": "ParseInputRequest"
+      },
+      "ParsedInputResponse": {
+        "properties": {
+          "detected_format": {
+            "type": "string",
+            "enum": [
+              "text",
+              "markdown",
+              "json",
+              "mermaid",
+              "repo_url"
+            ],
+            "title": "Detected Format"
+          },
+          "query": {
+            "type": "string",
+            "title": "Query"
+          },
+          "required": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Required"
+          },
+          "preferred": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Preferred"
+          },
+          "stack": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Stack"
+          },
+          "modules": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Modules"
+          },
+          "repositories": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Repositories"
+          },
+          "data_flow": {
+            "type": "string",
+            "title": "Data Flow",
+            "default": ""
+          },
+          "slots": {
+            "items": {
+              "$ref": "#/components/schemas/BlueprintSlot"
+            },
+            "type": "array",
+            "title": "Slots"
+          },
+          "edges": {
+            "items": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Edges"
+          },
+          "clarifying_questions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Clarifying Questions"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Warnings"
+          }
+        },
+        "type": "object",
+        "required": [
+          "detected_format",
+          "query"
+        ],
+        "title": "ParsedInputResponse"
+      },
+      "PerformanceComparison": {
+        "properties": {
+          "scope": {
+            "type": "string",
+            "title": "Scope"
+          },
+          "candidate_id": {
+            "type": "string",
+            "title": "Candidate Id"
+          },
+          "symbol": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Symbol"
+          },
+          "input_size": {
+            "type": "string",
+            "title": "Input Size"
+          },
+          "time_complexity": {
+            "type": "string",
+            "title": "Time Complexity"
+          },
+          "space_complexity": {
+            "type": "string",
+            "title": "Space Complexity"
+          },
+          "output_size": {
+            "type": "string",
+            "title": "Output Size"
+          },
+          "bottlenecks": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Bottlenecks"
+          },
+          "assumptions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Assumptions"
+          },
+          "sources": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Sources"
+          }
+        },
+        "type": "object",
+        "required": [
+          "scope",
+          "candidate_id",
+          "input_size",
+          "time_complexity",
+          "space_complexity",
+          "output_size"
+        ],
+        "title": "PerformanceComparison"
       },
       "ProjectContext": {
         "properties": {
@@ -448,6 +1869,358 @@
         },
         "type": "object",
         "title": "ProjectContext"
+      },
+      "ProposedStep": {
+        "properties": {
+          "order": {
+            "type": "integer",
+            "title": "Order"
+          },
+          "target": {
+            "type": "string",
+            "title": "Target"
+          },
+          "path_status": {
+            "type": "string",
+            "enum": [
+              "existing_file",
+              "proposed_file"
+            ],
+            "title": "Path Status",
+            "default": "proposed_file"
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "reuse",
+              "adapt",
+              "build",
+              "review"
+            ],
+            "title": "Action"
+          },
+          "requirements": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Requirements"
+          },
+          "sources": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Sources"
+          },
+          "detail": {
+            "type": "string",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "required": [
+          "order",
+          "target",
+          "action",
+          "detail"
+        ],
+        "title": "ProposedStep"
+      },
+      "Requirement": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "scope": {
+            "type": "string",
+            "title": "Scope",
+            "default": "all"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "priority": {
+            "type": "string",
+            "enum": [
+              "required",
+              "preferred"
+            ],
+            "title": "Priority"
+          },
+          "origin": {
+            "type": "string",
+            "enum": [
+              "user",
+              "control",
+              "assumption"
+            ],
+            "title": "Origin",
+            "default": "user"
+          },
+          "inputs": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Inputs"
+          },
+          "outputs": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Outputs"
+          },
+          "constraints": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Constraints"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "text",
+          "priority"
+        ],
+        "title": "Requirement"
+      },
+      "ScoutLead": {
+        "properties": {
+          "repository": {
+            "type": "string",
+            "title": "Repository"
+          },
+          "url": {
+            "type": "string",
+            "title": "Url"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description",
+            "default": ""
+          },
+          "language": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Language"
+          },
+          "stars": {
+            "type": "integer",
+            "title": "Stars",
+            "default": 0
+          },
+          "license": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "License"
+          },
+          "role_scope": {
+            "type": "string",
+            "title": "Role Scope",
+            "default": "all"
+          },
+          "match_reason": {
+            "type": "string",
+            "title": "Match Reason"
+          },
+          "query_used": {
+            "type": "string",
+            "title": "Query Used"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "github_repo_search",
+              "github_code_search"
+            ],
+            "title": "Source",
+            "default": "github_repo_search"
+          },
+          "verified": {
+            "type": "boolean",
+            "const": false,
+            "title": "Verified",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "repository",
+          "url",
+          "match_reason",
+          "query_used"
+        ],
+        "title": "ScoutLead"
+      },
+      "ScoutQuery": {
+        "properties": {
+          "scope": {
+            "type": "string",
+            "title": "Scope",
+            "default": "all"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "domain_repo",
+              "code_signature",
+              "relaxed_fallback"
+            ],
+            "title": "Kind",
+            "default": "domain_repo"
+          },
+          "query": {
+            "type": "string",
+            "title": "Query"
+          },
+          "rationale": {
+            "type": "string",
+            "title": "Rationale"
+          }
+        },
+        "type": "object",
+        "required": [
+          "query",
+          "rationale"
+        ],
+        "title": "ScoutQuery"
+      },
+      "ScoutResponse": {
+        "properties": {
+          "leads": {
+            "items": {
+              "$ref": "#/components/schemas/ScoutLead"
+            },
+            "type": "array",
+            "title": "Leads"
+          },
+          "queries_run": {
+            "items": {
+              "$ref": "#/components/schemas/ScoutQuery"
+            },
+            "type": "array",
+            "title": "Queries Run"
+          },
+          "clarifying_questions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Clarifying Questions"
+          },
+          "limitations": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Limitations"
+          },
+          "github_requests": {
+            "type": "integer",
+            "title": "Github Requests",
+            "default": 0
+          },
+          "duration_ms": {
+            "type": "integer",
+            "title": "Duration Ms",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "title": "ScoutResponse"
+      },
+      "SourceRecord": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "candidate_id": {
+            "type": "string",
+            "title": "Candidate Id"
+          },
+          "path": {
+            "type": "string",
+            "title": "Path"
+          },
+          "symbol": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Symbol"
+          },
+          "start_line": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Start Line"
+          },
+          "end_line": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "End Line"
+          },
+          "lines": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Lines"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "doc",
+              "code",
+              "manifest"
+            ],
+            "title": "Kind",
+            "default": "code"
+          },
+          "permalink": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Permalink"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "candidate_id",
+          "path",
+          "start_line",
+          "end_line",
+          "lines"
+        ],
+        "title": "SourceRecord"
       },
       "ValidationError": {
         "properties": {

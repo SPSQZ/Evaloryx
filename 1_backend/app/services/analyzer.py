@@ -10,6 +10,12 @@ from app.analysis.manifest import ManifestInfo, parse_manifest
 from app.analysis.python_ast import PythonAnalyzer, PythonFileAnalysis, Symbol
 from app.analysis.treesitter_analyzer import MultiLangSymbol, TSFileAnalysis, TreeSitterAnalyzer
 from app.analysis.ts_call_graph import _JS_TS_BUILTINS, trace_ts_calls
+from app.analysis.universal_slicer import (
+    detect_language_from_path,
+    is_manifest_path,
+    is_universal_code_path,
+    slice_relevant_windows,
+)
 from app.core.config import settings
 from app.core.models import (
     Candidate,
@@ -42,6 +48,7 @@ from app.services.requirements import (
     build_requirements_and_queries,
     generate_search_queries,
 )
+from app.services.scout import build_gap_followup_queries, build_scout_queries
 
 ProgressCallback = Callable[[str, str, str, str | None], Awaitable[None]]
 
@@ -75,7 +82,7 @@ def _file_kind(path: str) -> SourceKind:
     name = path.lower().rsplit("/", 1)[-1]
     if name.startswith("readme"):
         return "doc"
-    if name in DOC_NAMES:
+    if name in DOC_NAMES or is_manifest_path(path):
         return "manifest"
     return "code"
 
@@ -94,8 +101,25 @@ def _score_tree_path(path: str, terms: list[str], repo_name: str = "") -> tuple[
         score += 15
     elif any(lower.endswith(ext) for ext in CODE_EXTS):
         score += 10
-    if any(seg in lower for seg in ("tests/", "/tests/", "test_", "docs/", "/docs/", "examples/", "scripts/", "benchmarks/")):
-        score -= 50
+    if any(
+        seg in lower
+        for seg in (
+            "tests/",
+            "/tests/",
+            "test/",
+            "/test/",
+            "__tests__/",
+            "test_",
+            ".test.",
+            ".spec.",
+            "docs/",
+            "/docs/",
+            "examples/",
+            "scripts/",
+            "benchmarks/",
+        )
+    ):
+        score -= 55
     return -score, path
 
 
@@ -172,22 +196,40 @@ class RepositoryAnalyzer:
                 t0,
             )
 
+        used_search_queries: list[str] = list(search_queries)
         if not repos:
-            query_str = " ".join(search_queries[:2]) or "language:python"
-            try:
-                search_requests_used += 1
-                found = await self.github.search_repositories(query_str, max_repos)
-                repos = [r["full_name"] for r in found if r.get("full_name")]
-            except Exception as exc:
-                limitations.append(f"Repository search failed: {redact_secrets(type(exc).__name__)}.")
-                repos = []
+            scout_qs = build_scout_queries(request, requirements, max_queries=3)
+            repo_qs = [sq for sq in scout_qs if sq.kind in {"domain_repo", "relaxed_fallback"}]
+            if not repo_qs:
+                repo_qs = []
+            for sq in repo_qs:
+                if sq.kind == "relaxed_fallback" and repos:
+                    continue
+                if search_requests_used >= settings.max_search_requests_per_job:
+                    break
+                try:
+                    search_requests_used += 1
+                    used_search_queries.append(sq.query)
+                    await progress(
+                        "active",
+                        "discover",
+                        f"Searching GitHub repositories with context-scoped query: {sq.query}",
+                        sq.scope,
+                    )
+                    found = await self.github.search_repositories(sq.query, max_repos)
+                    for r in found:
+                        fn = r.get("full_name")
+                        if fn and fn not in repos:
+                            repos.append(fn)
+                except Exception as exc:
+                    limitations.append(f"Repository search failed: {redact_secrets(type(exc).__name__)}.")
 
         repos = repos[:max_repos]
         if not repos:
             return self._empty_report(
                 request,
                 requirements,
-                search_queries,
+                used_search_queries,
                 "No repositories were discovered. Supply GitHub repository URLs or configure a GitHub token.",
                 limitations,
                 t0,
@@ -196,9 +238,9 @@ class RepositoryAnalyzer:
         snapshots: list[RepositorySnapshot] = []
         cache_hits = 0
 
-        for idx, full_name in enumerate(repos, 1):
-            cid = f"C{idx}"
-            await progress("active", "discover", f"Resolving pinned revision for {full_name}", "all")
+        async def _fetch_repo_snapshot(cid: str, full_name: str, role_scope: str = "all") -> RepositorySnapshot | None:
+            nonlocal search_requests_used
+            await progress("active", "discover", f"Resolving pinned revision for {full_name}", role_scope)
             try:
                 meta = await self.github.repository(full_name)
                 default_branch = meta.get("default_branch", "main")
@@ -216,15 +258,14 @@ class RepositoryAnalyzer:
 
                 terms = [
                     tok.lower()
-                    for q in search_queries
+                    for q in used_search_queries
                     for tok in q.split()
-                    if len(tok) >= 3
+                    if len(tok) >= 3 and not tok.lower().startswith("language:")
                 ]
 
-                # Try GitHub Code Search only when a token is configured (unauthenticated /search/code always 401s)
                 code_search_paths: list[str] = []
                 if self.github.token:
-                    for q in search_queries[:2]:
+                    for q in used_search_queries[:2]:
                         if search_requests_used >= settings.max_search_requests_per_job:
                             break
                         try:
@@ -248,22 +289,54 @@ class RepositoryAnalyzer:
                 candidate_paths = [
                     p
                     for p in all_blobs
-                    if p.lower().rsplit("/", 1)[-1] in DOC_NAMES
-                    or any(p.lower().endswith(ext) for ext in CODE_EXTS)
+                    if is_manifest_path(p) or is_universal_code_path(p)
                 ]
-                if not any(any(p.lower().endswith(ext) for ext in CODE_EXTS) for p in candidate_paths):
+                if not any(is_universal_code_path(p) for p in candidate_paths):
                     limitations.append(
-                        f"{full_name}: no supported code files ({', '.join(CODE_EXTS)}) were found in repository tree."
+                        f"{full_name}: no recognizable source code files were found in repository tree."
                     )
                 candidate_paths.sort(key=lambda p: _score_tree_path(p, terms, repo_short))
 
-                ordered_paths = list(dict.fromkeys([*code_search_paths, *candidate_paths]))
+                # Layer-2 AI file-picker fin (paths only, ultra-low token cost, validated against tree)
+                ai_picked_paths: list[str] = []
+                if self.llm.status(local_only=request.local_only).available and candidate_paths:
+                    non_doc_tree = [
+                        p
+                        for p in candidate_paths
+                        if not any(seg in p.lower() for seg in ("tests/", "/tests/", "docs/", "/docs/", "node_modules/", "dist/", "build/"))
+                    ] or candidate_paths
+                    readme_excerpt = ""
+                    readme_path = next((p for p in candidate_paths if p.lower().rsplit("/", 1)[-1].startswith("readme")), None)
+                    if readme_path:
+                        try:
+                            rf = await self.github.fetch_file(full_name, readme_path, sha, prefer_raw=not bool(meta.get("private")))
+                            if not rf.is_binary:
+                                readme_excerpt = rf.content[:600]
+                        except Exception:
+                            pass
+                    picked = await self.llm.select_key_files(
+                        query=request.query,
+                        required=[r.text for r in requirements if r.priority == "required"],
+                        tree_paths=non_doc_tree[:260],
+                        readme_excerpt=readme_excerpt,
+                        code_terms=terms[:10],
+                        max_pick=12,
+                        local_only=request.local_only,
+                    )
+                    if picked:
+                        ai_picked_paths = picked.paths
+                        for ct in picked.code_terms:
+                            if ct not in used_search_queries:
+                                used_search_queries.append(ct)
+
+                ordered_paths = list(dict.fromkeys([*ai_picked_paths, *code_search_paths, *candidate_paths]))
                 selected = ordered_paths[: settings.max_files_per_repository]
 
-                await progress("active", "inspect", f"Fetching {len(selected)} pinned files from {full_name}@{sha[:7]}", "extract")
+                await progress("active", "inspect", f"Fetching {len(selected)} pinned files from {full_name}@{sha[:7]}", role_scope)
                 files_map: dict[str, str] = {}
 
                 is_private = bool(meta.get("private"))
+
                 async def _fetch_one(path: str) -> None:
                     try:
                         fetched = await self.github.fetch_file(full_name, path, sha, prefer_raw=not is_private)
@@ -278,52 +351,130 @@ class RepositoryAnalyzer:
 
                 await asyncio.gather(*(_fetch_one(p) for p in selected))
                 if files_map:
-                    snapshots.append(
-                        RepositorySnapshot(
-                            candidate_id=cid,
-                            repository=full_name,
-                            commit=sha,
-                            files=files_map,
-                            scope="all",
-                            illustrative=False,
-                        )
+                    return RepositorySnapshot(
+                        candidate_id=cid,
+                        repository=full_name,
+                        commit=sha,
+                        files=files_map,
+                        scope=role_scope,
+                        illustrative=False,
                     )
             except Exception as exc:
                 limitations.append(
                     f"{full_name}: repository inspection failed ({redact_secrets(type(exc).__name__)}: {redact_secrets(str(exc)[:140])})."
                 )
+            return None
+
+        for idx, full_name in enumerate(repos, 1):
+            snap = await _fetch_repo_snapshot(f"C{idx}", full_name, "all")
+            if snap is not None:
+                snapshots.append(snap)
 
         if not snapshots:
             return self._empty_report(
                 request,
                 requirements,
-                search_queries,
+                used_search_queries,
                 "All discovered repositories failed inspection.",
                 limitations,
                 t0,
             )
 
+        stop_reason = "Bounded read-only inspection completed; no candidate code was cloned or executed."
         report, cache_hits = await self.analyze_snapshots(
             request=request,
             requirements=requirements,
             snapshots=snapshots,
-            search_queries=search_queries,
+            search_queries=used_search_queries,
             limitations=limitations,
             progress=progress,
             github_requests=self.github.request_count,
             started_monotonic=t0,
-            stop_reason="Bounded read-only inspection completed; no candidate code was cloned or executed.",
+            stop_reason=stop_reason,
         )
 
-        # Adaptive Search: if any required gap remains missing/unknown and a lead exists, emit a follow-up discovery step
-        if any(g.status in {"missing", "unknown"} for g in report.feature_gaps) and search_requests_used < settings.max_search_requests_per_job:
-            await progress(
-                "active",
-                "discover",
-                "Adaptive Search checking remaining gaps for missing helpers or link builders",
-                "link",
+        # Real Adaptive Search pass: if required gaps remain and budget allows, search GitHub for complementary repos.
+        req_by_id = {r.id: r for r in requirements}
+        unresolved_gap_texts = [
+            req_by_id[g.requirement_id].text
+            for g in report.feature_gaps
+            if g.status in {"missing", "unknown"}
+            and g.requirement_id in req_by_id
+            and req_by_id[g.requirement_id].priority == "required"
+        ]
+        if (
+            unresolved_gap_texts
+            and len(snapshots) < max_repos
+            and search_requests_used < settings.max_search_requests_per_job
+        ):
+            followup_qs = build_gap_followup_queries(
+                request,
+                unresolved_gap_texts,
+                exclude_queries=set(used_search_queries),
             )
-            await progress("active", "analyze", "Re-evaluating evidence after adaptive gap check", "all")
+            already_repos = {s.repository.lower() for s in snapshots}
+            new_snaps: list[RepositorySnapshot] = []
+            for fq in followup_qs:
+                if len(snapshots) + len(new_snaps) >= max_repos:
+                    break
+                if search_requests_used >= settings.max_search_requests_per_job:
+                    break
+                await progress(
+                    "active",
+                    "discover",
+                    f"Adaptive Search querying GitHub for unresolved gap: {fq.query}",
+                    fq.scope,
+                )
+                used_search_queries.append(fq.query)
+                search_requests_used += 1
+                try:
+                    hits = await self.github.search_repositories(fq.query, 3)
+                except Exception as exc:
+                    limitations.append(
+                        f"Adaptive Search failed for '{fq.query}': {redact_secrets(type(exc).__name__)}."
+                    )
+                    continue
+                for hit in hits:
+                    fn = hit.get("full_name")
+                    if not fn or fn.lower() in already_repos:
+                        continue
+                    already_repos.add(fn.lower())
+                    next_cid = f"C{len(snapshots) + len(new_snaps) + 1}"
+                    extra_snap = await _fetch_repo_snapshot(next_cid, fn, fq.scope)
+                    if extra_snap is not None:
+                        new_snaps.append(extra_snap)
+                        if len(snapshots) + len(new_snaps) >= max_repos:
+                            break
+
+            if new_snaps:
+                snapshots.extend(new_snaps)
+                await progress(
+                    "active",
+                    "analyze",
+                    f"Re-analyzing {len(snapshots)} candidates after Adaptive Search added {len(new_snaps)} repo(s)",
+                    "all",
+                )
+                stop_reason = (
+                    f"Bounded read-only inspection + Adaptive Search pass completed "
+                    f"(added {len(new_snaps)} complementary candidate(s))."
+                )
+                report, extra_hits = await self.analyze_snapshots(
+                    request=request,
+                    requirements=requirements,
+                    snapshots=snapshots,
+                    search_queries=used_search_queries,
+                    limitations=limitations,
+                    progress=progress,
+                    github_requests=self.github.request_count,
+                    started_monotonic=t0,
+                    stop_reason=stop_reason,
+                )
+                cache_hits += extra_hits
+            elif followup_qs:
+                report.coverage.search_queries = list(dict.fromkeys(used_search_queries))
+                report.coverage.stop_reason = (
+                    f"{stop_reason} Adaptive Search ran {len(followup_qs)} gap query(ies) with no new candidates."
+                )
 
         if report.metrics:
             report.metrics.cache_hits = cache_hits
@@ -414,6 +565,22 @@ class RepositoryAnalyzer:
                         ts_analyses[path] = ts_fa
                         for sym in ts_fa.symbols:
                             all_symbols.append((path, sym))
+                elif kind == "code":
+                    language_detected = language_detected or detect_language_from_path(path)
+
+            # Persist inspected files into the offline SQLite FTS5 index for word-by-word search
+            if self.storage is not None and not snap.illustrative and not illustrative:
+                syms_by_path: dict[str, list[str]] = {}
+                for spath, sym_obj in all_symbols:
+                    syms_by_path.setdefault(spath, []).append(sym_obj.name)
+                for path, content in snap.files.items():
+                    self.storage.index_file(
+                        snap.repository,
+                        snap.commit,
+                        path,
+                        syms_by_path.get(path, []),
+                        content,
+                    )
 
             # Select best primary symbol & infer role scope if set to 'all'
             entry_path, primary_sym, inferred_scope = self._pick_entry_symbol(
@@ -463,9 +630,10 @@ class RepositoryAnalyzer:
                     cand_sources.append(rec)
 
             trace = None
+            cached_payload: dict | None = None
             network_sources: list[str] = []
             if entry_path and primary_sym:
-                # Knowledge Index check / invalidation
+                # Knowledge Index check / invalidation + real payload reuse when revision & content match
                 if self.storage is not None and not snap.illustrative:
                     content_hash = hash_content(snap.files[entry_path])
                     self.storage.invalidate_path(snap.repository, entry_path, content_hash)
@@ -477,8 +645,9 @@ class RepositoryAnalyzer:
                         settings.analysis_version,
                         assumptions_sig,
                     )
-                    if cached is not None:
+                    if cached is not None and cached.get("content_hash") == content_hash:
                         cache_hits += 1
+                        cached_payload = cached.get("payload")
 
                 entry_sid = f"{snap.candidate_id}-S1"
                 entry_rec = EvidenceValidator.build_source_record(
@@ -560,24 +729,35 @@ class RepositoryAnalyzer:
                         deps,
                     )
             else:
-                # Cite first code file if no symbol parsed
+                # Universal any-language fallback: zero-token relevant line-window slicing with real pinned permalinks
                 code_paths = [p for p in snap.files if _file_kind(p) == "code"]
-                for idx_c, cp in enumerate(code_paths[:2], 1):
-                    rec = EvidenceValidator.build_source_record(
-                        source_id=f"{snap.candidate_id}-S{idx_c}",
-                        candidate_id=snap.candidate_id,
-                        repository=snap.repository,
-                        commit=snap.commit,
-                        path=cp,
-                        content=snap.files[cp],
-                        start_line=1,
-                        end_line=min(40, len(snap.files[cp].splitlines()) or 1),
-                        symbol=None,
-                        kind="code",
-                        illustrative=snap.illustrative or illustrative,
-                    )
-                    if rec:
-                        cand_sources.append(rec)
+                code_paths.sort(key=lambda p: _score_tree_path(p, query_terms, snap.repository.rsplit("/", 1)[-1]))
+                s_idx = 1
+                for cp in code_paths[:3]:
+                    windows = slice_relevant_windows(snap.files[cp], query_terms, max_windows=2)
+                    for w in windows:
+                        rec = EvidenceValidator.build_source_record(
+                            source_id=f"{snap.candidate_id}-S{s_idx}",
+                            candidate_id=snap.candidate_id,
+                            repository=snap.repository,
+                            commit=snap.commit,
+                            path=cp,
+                            content=snap.files[cp],
+                            start_line=w.start_line,
+                            end_line=w.end_line,
+                            symbol=w.symbol_hint,
+                            kind="code",
+                            illustrative=snap.illustrative or illustrative,
+                        )
+                        if rec:
+                            cand_sources.append(rec)
+                            s_idx += 1
+                            if s_idx > 5:
+                                break
+                    if s_idx > 5:
+                        break
+                if code_paths and not entry_path:
+                    entry_path = code_paths[0]
 
             # Infer concrete behavioral attributes from inspected AST / Tree-sitter
             if is_ts_entry:
@@ -592,12 +772,27 @@ class RepositoryAnalyzer:
                 primary_sym and primary_sym.network_sinks
             )
 
-            entry = CandidateEntry(path=entry_path, symbol=primary_sym.name) if entry_path and primary_sym else None
+            entry = CandidateEntry(path=entry_path, symbol=primary_sym.name) if entry_path and primary_sym else (
+                CandidateEntry(path=entry_path, symbol=None) if entry_path else None
+            )
+            analysis_mode = "ast" if primary_sym is not None else ("text_inspection" if entry_path else None)
             complexity = (
                 f"{primary_sym.estimated_time} {primary_sym.estimated_space}"
                 if primary_sym
-                else "Unknown from inspected source."
+                else "Line-window inspection only (no AST grammar for this language)." if entry_path else "Unknown from inspected source."
             )
+            caveats = ["Static inspection only; candidate code was not executed."]
+            if analysis_mode == "text_inspection":
+                caveats.append(
+                    f"Analyzed via targeted line-window inspection ({language_detected or 'source text'}); no AST call graph built."
+                )
+            if cached_payload:
+                if isinstance(cached_payload.get("scope"), str) and cached_payload["scope"]:
+                    scope = cached_payload["scope"]
+                if isinstance(cached_payload.get("complexity"), str) and cached_payload["complexity"]:
+                    complexity = f"{cached_payload['complexity']} (reused from Knowledge Index)"
+                caveats.append("Reused cached analysis metadata from Knowledge Index (source lines re-validated).")
+
             cand = Candidate(
                 id=snap.candidate_id,
                 scope=scope,
@@ -606,8 +801,9 @@ class RepositoryAnalyzer:
                 entry=entry,
                 findings=[],
                 complexity=complexity,
-                caveats=["Static inspection only; candidate code was not executed."],
+                caveats=caveats,
                 language=language_detected,
+                analysis_mode=analysis_mode,  # type: ignore[arg-type]
             )
 
             ctx = AnalyzedCandidateContext(
@@ -656,6 +852,10 @@ class RepositoryAnalyzer:
                     local_only=request.local_only,
                 )
                 if llm_eval:
+                    if llm_eval.summary.strip():
+                        cand.summary = llm_eval.summary.strip()[:500]
+                    if llm_eval.adaptation_ideas:
+                        cand.adaptation_ideas = [str(x).strip()[:240] for x in llm_eval.adaptation_ideas if str(x).strip()][:4]
                     verdict_map = {v.requirement_id: v for v in llm_eval.verdicts}
                     for f in findings:
                         lv = verdict_map.get(f.requirement_id)
@@ -688,6 +888,35 @@ class RepositoryAnalyzer:
         bvr, arch_map, proposed_steps = build_reuse_and_architecture(
             request, requirements, contexts, interfaces, gaps
         )
+
+        # Layer-3 AI Fin: compact cross-repo comparison synthesis grounded strictly in verified findings
+        ai_synthesis: str | None = None
+        if self.llm.status(local_only=request.local_only).available and contexts:
+            digests = [
+                {
+                    "id": c.candidate.id,
+                    "repository": c.candidate.repository,
+                    "language": c.candidate.language,
+                    "analysis_mode": c.candidate.analysis_mode,
+                    "license": c.candidate.license or "unknown",
+                    "required_deps": [d.name for d in c.candidate.dependencies if d.kind == "required"][:6],
+                    "entry": c.candidate.entry.model_dump() if c.candidate.entry else None,
+                    "verdicts": [
+                        {"req": f.requirement_id, "v": f.verdict, "sources": f.sources[:2]}
+                        for f in c.candidate.findings
+                    ],
+                    "summary": c.candidate.summary,
+                }
+                for c in contexts[:5]
+            ]
+            ai_synthesis = await self.llm.synthesize_comparison(
+                query=request.query,
+                candidate_digests=digests,
+                local_only=request.local_only,
+            )
+
+        if self.llm.last_error:
+            all_limitations.append(f"AI note: {redact_secrets(self.llm.last_error)}.")
 
         if request.local_only:
             all_limitations.append("local_only=True: remote AI reasoning was skipped.")
@@ -745,6 +974,7 @@ class RepositoryAnalyzer:
                 local_only=request.local_only,
                 ai_provider=self.llm.provider_name if not request.local_only else None,
             ),
+            ai_synthesis=ai_synthesis,
         )
         return EvidenceValidator.enforce_report_integrity(report), cache_hits
 
@@ -791,7 +1021,11 @@ class RepositoryAnalyzer:
                 elif any(path_lower.startswith(f"{t}/") for t in norm_targets):
                     s += 35
 
-            if "github.com" in sym_code and ("quote" in sym_code or "blob" in sym_code or "#l" in sym_code.lower()):
+            if "github.com" in sym_code and (
+                "blob/" in sym_code.lower()
+                or "#l" in sym_code.lower()
+                or ("blob" in sym_code.lower() and "quote" in sym_code.lower())
+            ):
                 s += 50
                 inferred_scope = "link"
             if "ast.walk" in sym_code or "FunctionDef" in sym_code or "AsyncFunctionDef" in sym_code:
@@ -808,6 +1042,28 @@ class RepositoryAnalyzer:
                 if inferred_scope == "all":
                     inferred_scope = "link"
 
+            # Prefer core HTTP client/API modules over internal transport/URL-prep helpers
+            wants_transport = bool(terms & {"transport", "asgi", "wsgi", "mock"})
+            wants_url_prep = bool(terms & {"permalink", "url", "quote", "blob"})
+            if not wants_transport and any(
+                seg in path_lower for seg in ("/_transports/", "/transports/", "asgi.py", "wsgi.py")
+            ):
+                s -= 28
+            if not wants_url_prep and sym.name.lower() in {"prepare_url", "parse_url"}:
+                s -= 22
+            if (terms & {"http", "client", "request", "async", "timeout"}) and basename in {
+                "client.py",
+                "_client.py",
+                "sessions.py",
+                "api.py",
+                "_api.py",
+            }:
+                s += 24
+            if (terms & {"http", "client", "request", "async"}) and (
+                tokens & {"request", "send", "get", "post", "fetch", "stream"}
+            ):
+                s += 12
+
             # Semantic match against query + synonyms across symbol name, signature, path, docstring, calls
             haystack = " ".join(
                 [
@@ -823,7 +1079,7 @@ class RepositoryAnalyzer:
 
             if any(seg in path_lower for seg in ("tests/", "/tests/", "test_", ".test.", ".spec.", "docs/", "/docs/")):
                 s -= 70
-            if not basename.startswith("_"):
+            if not basename.startswith("_") or basename in {"_client.py", "_api.py"}:
                 s += 8
             if sym.is_async:
                 s += 10

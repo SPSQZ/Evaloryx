@@ -1,11 +1,12 @@
 import { resolveSlotCandidateId } from "../planner";
-import type { DerivedPlan, FlowSlot } from "../types";
+import type { DerivedPlan, Discovery, FlowSlot } from "../types";
 import { SourceChipList } from "./SourceChip";
 import { StatusBadge } from "./StatusBadge";
 
 interface RankingViewProps {
   plan: DerivedPlan;
   slots: FlowSlot[];
+  discoveries?: Discovery[];
   activeSourceId: string | null;
   onSelectSource: (id: string) => void;
 }
@@ -13,6 +14,7 @@ interface RankingViewProps {
 export function RankingView({
   plan,
   slots,
+  discoveries = [],
   activeSourceId,
   onSelectSource,
 }: RankingViewProps) {
@@ -112,6 +114,16 @@ export function RankingView({
                                     {c.license}
                                   </span>
                                 )}
+                                {discoveries.some(
+                                  (d) => d.candidate_id === c.id && d.kind === "contradiction"
+                                ) && (
+                                  <StatusBadge value="contradiction" label="CONTRADICTED" />
+                                )}
+                                {discoveries.some(
+                                  (d) => d.candidate_id === c.id && d.kind === "hidden"
+                                ) && (
+                                  <StatusBadge value="hidden" label="HIDDEN GEM" />
+                                )}
                               </div>
                             </td>
 
@@ -172,18 +184,22 @@ export function RankingView({
                                   • {caveat}
                                 </p>
                               ))}
-                              {c.dependencies && c.dependencies.length > 0 && (
-                                <p className="mt-1.5 text-muted">
-                                  Deps:{" "}
-                                  <code className="text-ink/80">
-                                    {c.dependencies
-                                      .slice(0, 6)
-                                      .map((d) => d.name)
-                                      .join(", ")}
-                                    {c.dependencies.length > 6 ? ` +${c.dependencies.length - 6}` : ""}
-                                  </code>
-                                </p>
-                              )}
+                              {c.dependencies && c.dependencies.length > 0 && (() => {
+                                const nonStd = c.dependencies.filter((d) => d.kind !== "stdlib");
+                                return (
+                                  <p className="mt-1.5 text-muted">
+                                    Deps:{" "}
+                                    <code className="text-ink/80">
+                                      {nonStd.length === 0
+                                        ? "stdlib only"
+                                        : `${nonStd
+                                            .slice(0, 6)
+                                            .map((d) => d.name)
+                                            .join(", ")}${nonStd.length > 6 ? ` +${nonStd.length - 6}` : ""}`}
+                                    </code>
+                                  </p>
+                                );
+                              })()}
                             </td>
                           </tr>
                         );
