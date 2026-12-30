@@ -1,6 +1,8 @@
 # Evaloryx frontend
 
-**Person 2 owns the search experience, personalized scoring, comparisons, architecture map and project plan.** The interface should let a developer follow a requirement all the way to the recommended code, the file it would affect and the work that remains.
+**Live App:** [evaloryx-1.onrender.com](https://evaloryx-1.onrender.com/) · **Backend API:** [evaloryx.onrender.com](https://evaloryx.onrender.com/)
+
+**Person 2 owns the search experience, personalized scoring, comparisons, architecture map and project plan.** Built with React, TypeScript, Vite, and Tailwind CSS v4 in a **3-Step Matte Obsidian Glass Workspace** (`1 · Start` → `2 · Analyzing` → `3 · Report`).
 
 Start with the [project overview](../README.md), the [shared API contract](../1_backend/README.md#shared-api-contract) and the [worked example](../examples/source-citations.json). Person 1 returns the source report. Person 2 derives and displays the plan. Evaloryx never clones, sets up, builds or executes candidate code or edits a user's project.
 
@@ -98,7 +100,7 @@ npm install
 npm run dev
 ```
 
-Open `http://localhost:5173`. By default the UI talks to `http://127.0.0.1:8000` (override with `VITE_API_BASE_URL` or edit the **Main backend URL** input).
+Open `http://localhost:5173`. By default the UI talks to `http://127.0.0.1:8000` (override at build time with `VITE_API_BASE_URL` or edit the backend URL inside the top-right **System Status** popover).
 
 ### Scripts
 
@@ -106,15 +108,22 @@ Open `http://localhost:5173`. By default the UI talks to `http://127.0.0.1:8000`
 | --- | --- |
 | `npm run dev` | Start Vite dev server on port `5173` |
 | `npm run typecheck` | Run strict TypeScript check (`tsc --noEmit`) |
-| `npm run test` | Run Vitest unit tests (`src/planner.test.ts`) |
+| `npm run test` | Run Vitest unit tests (`src/planner.test.ts` — 8 tests) |
 | `npm run build` | Typecheck and produce production bundle in `dist/` |
+
+### Workspace Flow (3 Steps)
+
+1. **`1 · Start`** — Drag-and-drop Universal Input (`.md`, `.mmd`, `.json`, `.txt`, GitHub URLs), unapplied-paste warning, `Local only` toggle (defaults to off when AI is configured), `Filters`, single **`Try Demo`** button, **`Fast Scout`**, **`Deep Search →`**, plus collapsible `Architecture Flow & Slots` and `Offline Code Index Search`.
+2. **`2 · Analyzing`** — Live SSE progress pipeline + evolving `UnifiedFlow` cards (auto-advances to Report when complete).
+3. **`3 · Report`** — Glowing **10-Second Decision Summary** (with grounded **AI Comparison Memo** + `.md` / `.json` export), **5 proof tabs** (`Compare & Score`, `Evidence & Code` with inline cited source chips, `Flow & Swap`, `Risks & Reuse`, and `Code Search`), plus collapsed **Audit Trail**.
 
 ### Structure
 
 - `src/types.ts` — Strict TypeScript types mirroring `1_backend/app/core/models.py` and `openapi.json`
-- `src/api.ts` — Typed REST client (`/ready`, `/jobs`, `/jobs/{id}`, `/jobs/{id}/events`, `/jobs/{id}/report`, `/demo/citation-case-study`, `/examples/source-citations`)
-- `src/planner.ts` — Pure client-side Personalized Scoring, edge resolution, coverage derivation, and slot merging
-- `src/components/` — `BriefForm`, `UnifiedFlow`, `SearchProgress`, `PriorityControls`, `RankingView`, `EvidencePanel`, `IntegrationPanel`, `PlanView`, `BackendDetails`, `HelpTip`, `StatusBadge`, `SourceChip`
+- `src/api.ts` — Typed REST client (`/ready`, `/inputs/parse`, `/scout`, `/index/search`, `/jobs`, `/jobs/{id}`, `/jobs/{id}/events`, `/jobs/{id}/report`, `/demo/citation-case-study`, `/examples/source-citations`)
+- `src/planner.ts` — Pure client-side Personalized Scoring, edge resolution, coverage derivation, counterfactual swap impacts, and slot merging
+- `src/exportReport.ts` — Markdown and JSON report export helpers
+- `src/components/` — `BriefForm`, `ScoutLeadsPanel`, `UnifiedFlow`, `SearchProgress`, `DecisionSummaryCard`, `PriorityControls`, `RankingView`, `EvidencePanel`, `SwapImpactPanel`, `IntegrationPanel`, `PlanView`, `BackendDetails`, `IndexSearchPanel`, `HelpTip`, `StatusBadge`, `SourceChip`
 
 ## Handoff
 

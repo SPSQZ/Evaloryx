@@ -1,10 +1,31 @@
 # Evaloryx
 
-**Deep code search and project planning** · Zyrelyx Global AI Hackathon · Two-person project
+**Deep code search and project planning before you write a single line.**
 
-Give Evaloryx a feature request or describe a project, its constraints and its folder structure. It searches across repositories, follows the code behind each relevant feature and proposes **what to reuse, what to adapt, what to build and where each piece belongs**. Every recommendation explains the source evidence and any open questions.
+<p align="left">
+  <a href="https://evaloryx-1.onrender.com/"><img src="assets/readme/btn-live-app.svg" alt="Live App" height="44" /></a>
+  <a href="#quick-start"><img src="assets/readme/btn-quick-start.svg" alt="Quick Start" height="44" /></a>
+  <a href="https://evaloryx.onrender.com/docs"><img src="assets/readme/btn-api-docs.svg" alt="API Docs" height="44" /></a>
+  <a href="#seven-main-features"><img src="assets/readme/btn-features.svg" alt="Features" height="44" /></a>
+  <a href="LICENSE"><img src="assets/readme/btn-license.svg" alt="MIT License" height="44" /></a>
+</p>
 
-This repository includes the working **FastAPI backend** (`1_backend/`), **React + TypeScript + Tailwind frontend** (`2_frontend/`), shared OpenAPI contract (`1_backend/openapi.json`), worked [source-citations example](examples/source-citations.json), and a 60-project manual QA guide ([test/evaloryx_60_test_projects.md](test/evaloryx_60_test_projects.md)).
+<p align="left">
+  <a href="https://evaloryx.onrender.com/ready"><img src="assets/readme/badge-status.svg" alt="Status: 100% Live" height="27" /></a>
+  <img src="assets/readme/badge-event.svg" alt="Event: Zyrelyx Hackathon" height="27" />
+  <img src="assets/readme/badge-ai.svg" alt="AI: Gemini 3.1 + OpenAI" height="27" />
+  <img src="assets/readme/badge-safety.svg" alt="Safety: 100% Read-Only" height="27" />
+  <img src="assets/readme/badge-languages.svg" alt="Languages: 30+ Supported" height="27" />
+  <img src="assets/readme/badge-index.svg" alt="Index: SQLite FTS5" height="27" />
+  <img src="assets/readme/badge-tests.svg" alt="Tests: 59 Passing" height="27" />
+  <a href="LICENSE"><img src="assets/readme/badge-license.svg" alt="License: MIT" height="27" /></a>
+</p>
+
+Give Evaloryx a feature request, README, design doc, diagram, or GitHub URL. It searches across real GitHub repositories, follows the code behind each relevant feature, and proposes **what to reuse, what to adapt, what to build, and where each piece belongs**. Every finding cites exact commit-pinned source lines and keeps `unknown`, `contradicted`, and `proposed` strictly separate.
+
+This repository includes the deployed **FastAPI backend** (`1_backend/`), **React + TypeScript + Tailwind v4 frontend** (`2_frontend/`), **Render Blueprint** (`render.yaml`), shared OpenAPI contract (`1_backend/openapi.json`), worked [source-citations example](examples/source-citations.json), and a 60-project manual QA guide ([test/evaloryx_60_test_projects.md](test/evaloryx_60_test_projects.md)).
+
+*(Free-tier note: Render sleeps the backend after ~15 min idle; first wake-up takes ~30–50s. Check live status at [evaloryx.onrender.com/ready](https://evaloryx.onrender.com/ready).)*
 
 ## Quick start
 
@@ -26,20 +47,29 @@ npm run dev
 ### Verify locally
 ```powershell
 cd 1_backend
-.venv\Scripts\pytest.exe -q          # live tests run with -m live when keys are set
+.venv\Scripts\pytest.exe -m "not live" -q   # 51 offline tests; run -m live for Gemini + GitHub checks
 
 cd ..\2_frontend
 npm run typecheck
-npm run test
+npm run test                                # 8 Vitest unit tests
 npm run build
 ```
 
+## Deployment (Render)
+
+Configured in [render.yaml](render.yaml):
+- **Frontend (Static Site, `2_frontend/`):** [https://evaloryx-1.onrender.com/](https://evaloryx-1.onrender.com/) — built with `npm ci && npm run build` (`dist/`), `VITE_API_BASE_URL=https://evaloryx.onrender.com`.
+- **Backend (Web Service, `1_backend/`):** [https://evaloryx.onrender.com/](https://evaloryx.onrender.com/) — Python `3.12.7`, `uvicorn app.main:app --host 0.0.0.0 --port $PORT`, health check `/health`, env vars `GITHUB_TOKEN`, `GEMINI_API_KEY`, `LLM_MODEL=gemini-3.1-flash-lite`, `DATABASE_PATH=data/evaloryx.db`, `CORS_ORIGINS`.
+
 ## What's built right now
 
-- **Universal Input Normalizer (`POST /inputs/parse`)** — Accepts plain text, Markdown (including chained ` ```mermaid ` diagrams), JSON specs / React Flow `{ nodes, edges }` graphs / `package.json`, and GitHub repo URLs while preserving roles and asking clarifying questions when diagrams are vague.
-- **2-Speed Search (`POST /scout` → `POST /jobs`)** — Fast Scout returns honest `Unverified leads` with context-scoped per-role queries (`language:` filter, code signatures, fallback). Deep Verify pins commit SHAs, parses Python AST + Tree-sitter (`ts/tsx/js/jsx/java/go`), traces cross-file calls, scopes dependencies to the entry call path, and runs a **real Adaptive Search 2nd pass** on unresolved required gaps.
-- **Knowledge Index & Offline Word Search (`GET /index/search`)** — SQLite persists jobs/SSE replay (`Last-Event-ID`), reuses cached analysis metadata on matching `(repo, commit, path, symbol, analysis_version, assumptions)`, and indexes fetched files with **SQLite FTS5** for instant word/symbol search.
-- **3-Layer Output (`2_frontend/`)** — 10-second Decision Summary (+ **Export `.md` / `.json`**), 4 interactive proof tabs (`Compare & Score` with Claim Audit badges, `Evidence & Code`, `Fit, Flow & Swap` with counterfactual **"What Breaks If I Swap?"**, `Risks & Build vs. Reuse`), and a collapsed Layer 3 Audit Trail.
+- **3-Layer Low-Token AI "Rocket Fins" (`llm.py`)** — Grounded Gemini/OpenAI reasoning (`gemini-3.1-flash-lite` default with automatic fallback to `gemini-3.5-flash-lite` / `gemini-3-flash-preview`, 12s HTTP timeout, loopback Ollama allowed under `local_only=True`, and redacted errors surfaced in `limitations`).
+  1. **Input Fin (`POST /inputs/parse`):** Cleans plain text, Markdown (strips badges, anchor links, and README credit URLs), Mermaid diagrams, React Flow `{ nodes, edges }` JSON, `JobRequest` specs, `package.json`, and GitHub URLs into structured fields.
+  2. **Search & File-Picker Fin (`POST /scout` → `POST /jobs`):** Generates context-scoped GitHub + `in:readme` + code-signature queries (filtering `awesome-*` list repos), selects real paths from the repo tree, and runs a **real Adaptive Search 2nd pass** on unresolved required gaps.
+  3. **Verification & Synthesis Fin:** Evaluates surgical excerpts with `EvidenceValidator` blocking fabricated source IDs, preserves candidate `summary` + `adaptation_ideas`, and generates a grounded cross-repo **AI Comparison Memo** (`ai_synthesis`).
+- **Universal Any-Language Slicing (`universal_slicer.py`) + Multi-Ecosystem Manifests (`manifest.py`)** — Full AST / Tree-sitter parsing for `.py`, `.ts`, `.tsx`, `.mts`, `.js`, `.jsx`, `.mjs`, `.java`, `.go` plus zero-token matching line-window slicing (`text_inspection`) across 30+ extensions (`.cs`, `.rs`, `.c/.cpp/.h/.hpp`, `.kt`, `.swift`, `.rb`, `.php`, `.dart`, `.zig`, `.sh`, etc.) and manifest parsing for `pyproject.toml`, `requirements.txt` (dev/docs separated), `package.json`, `go.mod`, `Cargo.toml`, `*.csproj`, `pom.xml`, `build.gradle(.kts)`, `Gemfile`, `composer.json`, and `pubspec.yaml`.
+- **Knowledge Index & Offline Word Search (`GET /index/search`)** — SQLite persists jobs/SSE replay (`Last-Event-ID`), caches findings by `(repo, commit, path, symbol, analysis_version, assumptions)`, and indexes inspected files with **SQLite FTS5**.
+- **3-Step Matte Obsidian Glass UI (`2_frontend/`)** — Sticky header stepper (`1 · Start` → `2 · Analyzing` → `3 · Report`), compact `● Live · gemini` status popover, drag-and-drop Composer with one **`Try Demo`** button, glowing **10-Second Decision Summary** (+ **Export `.md` / `.json`**), 5 proof tabs (`Compare & Score`, `Evidence & Code` with inline source chips, `Flow & Swap`, `Risks & Reuse`, and `Code Search`), and a collapsed Audit Trail.
 
 ## Worked example · Adding source citations to Evaloryx
 

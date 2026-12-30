@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="125" height="30" viewBox="0 0 125 30" role="img" aria-label="License: MIT">
+  <defs>
+    <linearGradient id="leftBg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#4b5563"/>
+      <stop offset="55%" stop-color="#262b36"/>
+      <stop offset="100%" stop-color="#141820"/>
+    </linearGradient>
+    <linearGradient id="rightBg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#7f8ea3"/>
+      <stop offset="55%" stop-color="#475569"/>
+      <stop offset="100%" stop-color="#1f2937"/>
+    </linearGradient>
+    <linearGradient id="gloss" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.58"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0.02"/>
+    </linearGradient>
+    <clipPath id="pill"><rect x="2" y="1" width="121" height="25" rx="6"/></clipPath>
+  </defs>
+  <!-- Bottom bevel -->
+  <rect x="2" y="3.5" width="121" height="25" rx="6" fill="#090b10" opacity="0.85"/>
+  <!-- Two-tone body -->
+  <g clip-path="url(#pill)">
+    <rect x="2" y="1" width="75" height="25" fill="url(#leftBg)"/>
+    <rect x="77" y="1" width="46" height="25" fill="url(#rightBg)"/>
+    <!-- Divider seam -->
+    <line x1="77" y1="1" x2="77" y2="26" stroke="#000000" stroke-opacity="0.35" stroke-width="1"/>
+    <!-- Specular top gloss -->
+    <rect x="2" y="1" width="121" height="12" fill="url(#gloss)"/>
+  </g>
+  <!-- Outer bevel stroke -->
+  <rect x="2.5" y="1.5" width="120" height="24" rx="5.5" fill="none" stroke="#ffffff" stroke-opacity="0.30" stroke-width="1"/>
+  <text x="39.5" y="17.8" text-anchor="middle" font-family="Inter, 'Segoe UI', system-ui, -apple-system, sans-serif" font-size="12" font-weight="600" fill="#f3f4f6">License</text>
+  <text x="100.0" y="17.8" text-anchor="middle" font-family="Inter, 'Segoe UI', system-ui, -apple-system, sans-serif" font-size="12" font-weight="700" fill="#ffffff">MIT</text>
+</svg>

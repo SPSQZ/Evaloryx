@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="164" height="48" viewBox="0 0 164 48" role="img" aria-label="Quick Start">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#6bb8ff"/>
+      <stop offset="52%" stop-color="#1e7cf7"/>
+      <stop offset="100%" stop-color="#0d4396"/>
+    </linearGradient>
+    <linearGradient id="gloss" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.72"/>
+      <stop offset="45%" stop-color="#ffffff" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.65"/>
+      <stop offset="100%" stop-color="#000000" stop-opacity="0.35"/>
+    </linearGradient>
+    <filter id="glow" x="-15%" y="-25%" width="130%" height="165%">
+      <feDropShadow dx="0" dy="4" stdDeviation="3.5" flood-color="#1e7cf7" flood-opacity="0.48"/>
+    </filter>
+  </defs>
+  <!-- Bottom bevel for 3D depth -->
+  <rect x="3" y="6" width="158" height="40" rx="20" fill="#0d4396" opacity="0.9"/>
+  <!-- Main glossy pill -->
+  <g filter="url(#glow)">
+    <rect x="3" y="2" width="158" height="40" rx="20" fill="url(#bg)"/>
+    <rect x="3.75" y="2.75" width="156.5" height="38.5" rx="19.25" fill="none" stroke="url(#rim)" stroke-width="1.2"/>
+  </g>
+  <!-- Top specular glass highlight -->
+  <rect x="11" y="4.5" width="142" height="17" rx="9" fill="url(#gloss)"/>
+  <!-- Bottom crisp rim highlight -->
+  <line x1="22" y1="40" x2="142" y2="40" stroke="#ffffff" stroke-opacity="0.28" stroke-width="1" stroke-linecap="round"/>
+  <!-- Icon + text -->
+  <g transform="translate(22, 13)"><path d="M9 1L2 10h6l-1 7 7-9H8l1-7z" fill="#ffffff"/></g>
+  <text x="94" y="27.5" text-anchor="middle" font-family="Inter, 'Segoe UI', system-ui, -apple-system, sans-serif" font-size="14.5" font-weight="700" fill="#ffffff" letter-spacing="0.15" style="text-shadow: 0 1px 2px rgba(0,0,0,0.35);">Quick Start</text>
+</svg>

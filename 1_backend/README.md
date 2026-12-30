@@ -1,5 +1,7 @@
 # Evaloryx backend
 
+**Live API:** [evaloryx.onrender.com](https://evaloryx.onrender.com/) · **Docs:** [/docs](https://evaloryx.onrender.com/docs) · **Readiness:** [/ready](https://evaloryx.onrender.com/ready)
+
 **Person 1 owns deep code search, AI analysis, evidence and the job API.** Start with the [project scope](../README.md). Return findings and possible connections between implementations. [Person 2](../2_frontend/README.md) owns personalized ranking and turns those findings into the user's plan.
 
 ## Read-only boundary
@@ -48,10 +50,15 @@ The planned FastAPI endpoints preserve the job workflow. The [worked JSON](../ex
 
 | Endpoint | Response |
 | --- | --- |
-| `POST /jobs` | Accept `query` plus optional `required` and `preferred` lists of strings and a `project` object with `stack`, `modules` and `data_flow`. Return `job_id`. |
+| `POST /inputs/parse` | Normalize plain text, Markdown (+ Mermaid), JSON graphs/specs, `package.json`, or GitHub URLs into `JobRequest` fields (optional low-token AI refinement when `local_only=false`). |
+| `POST /scout` | Stage-1 Fast Scout returning honest unverified GitHub leads using AI-planned + heuristic queries (`in:readme` fallback, `awesome-*` list filtering). |
+| `POST /jobs` | Accept `query` plus optional `required`, `preferred`, `repositories`, `slots`, `local_only`, `max_repositories`, `idempotency_key`, and `project` context. Return `job_id`. |
 | `GET /jobs/{id}` | Return `status`, `stage` and any `error` (`string \| null`). Status is `queued`, `active`, `complete` or `failed`. |
 | `GET /jobs/{id}/events` | Stream `status`, `stage`, `message` and optional `scope` (for live flow card highlighting, e.g. `extract`, `link`, `view`, `all`) via server-sent events. Stages are `discover`, `inspect`, `analyze` and `report`. A gap may lead back to discovery. |
-| `GET /jobs/{id}/report` | Return the seven report fields below. Return HTTP `409` while a job is still running and HTTP `500` if it failed. A completed search may still have unresolved questions. |
+| `GET /jobs/{id}/report` | Return the validated `EvidenceReport` (plus optional `ai_synthesis`, `metrics`, and 7-feature sections). Return HTTP `409` while a job is still running and HTTP `500` if it failed. |
+| `GET /index/search` | Offline full-text word/symbol search (`SQLite FTS5`) across previously inspected repository files. |
+| `POST /demo/citation-case-study` | Run the offline illustrative A–E fixture demo showcasing contradiction, hidden gem, adapter, and ranking. |
+| `GET /health` & `GET /ready` | Liveness and readiness status (GitHub token, AI provider, loaded Tree-sitter extensions). |
 
 ### Example request
 
@@ -135,7 +142,7 @@ Open `http://localhost:8000/docs`, `http://localhost:8000/health`, and `http://l
 | `GITHUB_TOKEN` | Optional read-only GitHub token for higher rate limits, `/search/code`, and private repositories. |
 | `LLM_PROVIDER` | `auto` (default), `gemini`, `openai`, or `none`. Deterministic analysis works even with `none`. |
 | `GEMINI_API_KEY` / `OPENAI_API_KEY` / `LLM_API_KEY` | Optional AI provider key (never commit `.env`). |
-| `LLM_MODEL` / `LLM_BASE_URL` | Optional model override or OpenAI-compatible base URL. |
+| `LLM_MODEL` / `LLM_BASE_URL` | Optional model override (default Gemini model `gemini-3.1-flash-lite` with fallback to `gemini-3.5-flash-lite` / `gemini-3-flash-preview`, 12s HTTP timeout) or OpenAI-compatible base URL (loopback `127.0.0.1` / `localhost` allowed under `local_only=True`). |
 | `DATABASE_PATH` | SQLite path (default `data/evaloryx.db`) for jobs, SSE event replay, and the Knowledge Index. |
 | `ALLOWED_GITHUB_HOSTS` | SSRF allowlist (default `api.github.com,github.com,raw.githubusercontent.com`). |
 
@@ -145,10 +152,11 @@ Open `http://localhost:8000/docs`, `http://localhost:8000/health`, and `http://l
 - `app/core/security.py`: SSRF host allowlisting, path-traversal guards, commit SHA validation, secret redaction, and `<UNTRUSTED_REPO_DATA>` prompt isolation.
 - `app/core/storage.py` & `app/core/jobs.py`: SQLite persistence for jobs/events (supporting SSE `Last-Event-ID` reconnects) and revision-aware Knowledge Index with helper-dependency invalidation.
 - `app/services/github.py`: Read-only GitHub REST client with bounded concurrency, retries/rate-limit handling, and validated pinned permalinks.
-- `app/analysis/python_ast.py`, `app/analysis/spans.py`, `app/analysis/call_graph.py`, `app/analysis/treesitter_analyzer.py`, `app/analysis/manifest.py`: Python AST (sync/async, decorator-inclusive ranges, network/exec sinks), cross-file call tracing, Tree-sitter multi-language parsing (`TS/TSX/JS/JSX/Java/Go`), and manifest/license parsing.
+- `app/analysis/python_ast.py`, `app/analysis/spans.py`, `app/analysis/call_graph.py`, `app/analysis/treesitter_analyzer.py`, `app/analysis/ts_call_graph.py`, `app/analysis/universal_slicer.py`, `app/analysis/manifest.py`: Python AST (sync/async, decorator-inclusive ranges, network/exec sinks), Python + TS/JS cross-file call tracing, Tree-sitter parsing (`.ts/.tsx/.mts/.js/.jsx/.mjs/.java/.go`), zero-token line-window slicing (`text_inspection`) across 30+ extensions (`.cs`, `.rs`, `.cpp`, `.kt`, `.swift`, `.rb`, `.php`, `.dart`, etc.), and manifest/license parsing (`pyproject.toml`, `requirements.txt`, `package.json`, `go.mod`, `Cargo.toml`, `*.csproj`, `pom.xml`, `build.gradle(.kts)`, `Gemfile`, `composer.json`, `pubspec.yaml`).
+- `app/services/input_parser.py` & `app/services/scout.py`: Universal input normalizer (strips README badges, anchor links, and embedded credit repo URLs) and Stage-1 Fast Scout (`in:readme` fallback, `awesome-*` filtering).
 - `app/citations.py`: 1-based inclusive `[first, last]` to 0-based half-open `[first - 1, last)` adapter and validated permalink builder.
-- `app/services/features.py` & `app/services/analyzer.py`: All 7 feature analyzers, adaptive search orchestration, and `EvidenceValidator`.
-- `app/services/llm.py`: Grounded Gemini/OpenAI reasoning engine enforcing `local_only` and source-ID validation.
+- `app/services/features.py` & `app/services/analyzer.py`: All 7 feature analyzers, adaptive search orchestration, AI file-picker selection, universal fallback, and `EvidenceValidator`.
+- `app/services/llm.py`: Grounded Gemini (`google-genai`) / OpenAI-compatible reasoning engine with 3-layer fins (`normalize_input`, `plan_scout_queries`, `select_key_files`, `decompose_requirements`, `evaluate_candidate`, `synthesize_comparison`), `local_only` enforcement, source-ID validation, and redacted `last_error` reporting.
 - `app/demo/citation_case_study.py` & `app/demo/live_demo.py`: Reproducible demo over the illustrative A–E fixture (`POST /demo/citation-case-study`) and live GitHub repositories (`python -m app.demo.live_demo --live pallets/click`).
 
 ### Tests and OpenAPI export
@@ -168,4 +176,4 @@ Person 2 can also read the frozen schema at `1_backend/openapi.json` or hit `GET
 
 ## Handoff
 
-Use Python, FastAPI, Pydantic, PydanticAI, the GitHub API and language parsers. Work on `feat/backend-...` branches and coordinate contract changes in a pull request. Review both complete and incomplete evidence with Person 2, including a missing helper and a changed revision.
+Use Python, FastAPI, Pydantic, `google-genai` / `openai`, the GitHub API, Tree-sitter, and SQLite FTS5. Work on `feat/backend-...` branches and coordinate contract changes in a pull request. Review both complete and incomplete evidence with Person 2, including a missing helper and a changed revision.
